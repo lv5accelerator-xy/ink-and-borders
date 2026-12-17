@@ -1,0 +1,511 @@
+// 界面：开局、顶栏、城邑与外交面板、战争与议和、事件弹窗、结局。
+import { BATTLES, NATIONS, PLAYABLE, END_YEAR_BC } from './scenario';
+import {
+  COST, RECRUIT_COST, CLAIM_MONTHS, TOTAL_MONTHS, WIN_SHARE,
+  type Building, type Difficulty, type PlayerEvent, type State,
+  allianceAcceptance, allied, alliesOf, applyPeace, atWar, breakAlliance, build, buildCost, canAttack,
+  claimPending, dateLabel, declareWar, defenseOf, fabricateClaim, hasClaim, joinWar, launchAttack, makeAlliance,
+  monthlyIncome, nameOf, overextension, peaceAcceptable, peaceCost, provinceCost, realmShare, recruit, refuseCall,
+  retreat, sendGift, sideOf, troopCap, truceUntil, warScore, warsOf,
+} from './sim';
+import { formatTroops } from './render';
+import type { World } from './world';
+
+const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+const fmt = (n: number) => Math.round(n).toLocaleString('zh-CN');
+
+export interface UIHost {
+  world: World;
+  state(): State | null;
+  selected: number;
+  speed: number;
+  ratio: number;
+  setSpeed(v: number): void;
+  setRatio(v: number): void;
+  select(p: number): void;
+  newGame(player: string, diff: Difficulty): void;
+  continueGame(): void;
+  hasSave(): { player: string; month: number } | null;
+  save(): boolean;
+  quitToMenu(): void;
+  focusProv(p: number): void;
+}
+
+function terrainName(rough: number) {
+  return rough > 0.55 ? '山地' : rough > 0.3 ? '丘陵' : rough > 0.15 ? '缓丘' : '平原';
+}
+
+function chip(color: string) { return `<i class="chip" style="background:${color}"></i>`; }
+
+export class UI {
+  private hud: HTMLElement;
+  private modal: HTMLElement;
+  private toastEl: HTMLElement;
+  private sig = '';
+  private eventShown = -1;
+  private endShown = false;
+  private peaceWar: number | null = null;
+  private screen: 'menu' | 'game' = 'menu';
+  private menuDiff: Difficulty = 'normal';
+  private menuPick = 'qin';
+  private panelOpen = true;
+  private resumeSpeed = 0;
+
+  constructor(private host: UIHost) {
+    this.hud = document.getElementById('hud')!;
+    this.modal = document.getElementById('modal-root')!;
+    this.toastEl = document.createElement('div');
+    this.toastEl.className = 'toast';
+    document.body.appendChild(this.toastEl);
+    this.hud.addEventListener('click', (e) => this.onClick(e));
+    this.modal.addEventListener('click', (e) => this.onClick(e));
+    this.hud.addEventListener('input', (e) => {
+      const t = e.target as HTMLInputElement;
+      if (t.id === 'ratio') { this.host.setRatio(Number(t.value) / 100); this.live(); }
+    });
+  }
+
+  toast(text: string, kind: 'ok' | 'bad' = 'ok') {
+    this.toastEl.textContent = text;
+    this.toastEl.className = `toast show ${kind}`;
+    clearTimeout((this.toastEl as unknown as { _t: number })._t);
+    (this.toastEl as unknown as { _t: number })._t = window.setTimeout(() => (this.toastEl.className = 'toast'), 2600);
+  }
+
+  // ---------- 开局 ----------
+
+  showMenu() {
+    this.screen = 'menu';
+    this.endShown = false;
+    this.eventShown = -1;
+    this.peaceWar = null;
+    this.hud.innerHTML = '';
+    this.sig = '';
+    const save = this.host.hasSave();
+    const cards = PLAYABLE.map((id) => {
+      const d = NATIONS.find((n) => n.id === id)!;
+      return `<button class="state-card ${id === this.menuPick ? 'on' : ''}" data-a="pick" data-id="${id}">
+        <span class="seal" style="background:${d.color}">${d.name}</span>
+        <span class="state-text"><b>${d.full}</b><small>${esc(d.blurb)}</small></span></button>`;
+    }).join('');
+    const diffs: [Difficulty, string, string][] = [['easy', '易', '电脑兵力回复较慢'], ['normal', '常', '公平对局'], ['hard', '难', '电脑兵力与收入加成']];
+    this.modal.innerHTML = `<div class="menu">
+      <header><h1>山河争色</h1><p class="sub">战国 · 秦灭六国 · 前260年—前221年</p></header>
+      ${save ? `<button class="btn primary wide" data-a="continue">继续上局（${NATIONS.find((n) => n.id === save.player)?.full ?? ''} · ${dateLabel(save.month)}）</button>` : ''}
+      <h2>择一国而执之</h2>
+      <div class="state-grid">${cards}</div>
+      <h2>难度</h2>
+      <div class="seg">${diffs.map(([k, t, tip]) => `<button class="${k === this.menuDiff ? 'on' : ''}" data-a="diff" data-id="${k}" title="${tip}">${t}<small>${tip}</small></button>`).join('')}</div>
+      <button class="btn primary wide big" data-a="start">开局</button>
+      <details class="howto"><summary>怎么玩</summary>${this.howto()}</details>
+    </div>`;
+    this.modal.className = 'show';
+  }
+
+  private howto() {
+    return `<ul>
+      <li><b>开疆：</b>点选与你接壤的城邑，按「进攻」或在地图上<b>右键</b>（手机点「进攻」）出兵。滑杆决定每次投入多少兵力。无主的蛮荒之地随时可以开拓。</li>
+      <li><b>兵与钱：</b>兵力自动回复，上限取决于疆域与城池；钱每月结算，可建城、关隘、市集，也可募兵。养兵越多，开支越大。</li>
+      <li><b>宣战：</b>先对邻国城邑「宣称」（${COST.claim} 金，${CLAIM_MONTHS} 个月），再宣战；师出无名会让国内不稳、诸侯侧目。</li>
+      <li><b>和谈：</b>占领敌城会累积战争分数，用分数换割地或赔款；不必灭国。</li>
+      <li><b>恶名与合纵：</b>扩张越快恶名越高，邻国会合纵来伐。新得之地 24 个月后才化为本土，吞得太快会生乱。</li>
+      <li><b>胜利：</b>据有天下六成之地，或尽灭其余六国。到前${END_YEAR_BC}年仍未一统，则以疆域论高下。</li>
+      <li><b>快捷键：</b>空格暂停，1–4 调速度，滚轮缩放，拖动平移。</li>
+    </ul>`;
+  }
+
+  // ---------- 主界面 ----------
+
+  enterGame() {
+    this.screen = 'game';
+    this.modal.className = '';
+    this.modal.innerHTML = '';
+    this.sig = '';
+    this.endShown = false;
+    this.eventShown = -1;
+  }
+
+  /** 每帧调用：数值类文字直接更新，面板结构只在关键状态变化时重建。 */
+  frame() {
+    const s = this.host.state();
+    if (!s || this.screen !== 'game') return;
+    const me = s.nations[s.player];
+    const sel = this.host.selected;
+    const sig = [sel, s.mapVersion, s.month, s.events.length, s.attacks.filter((a) => a.by === s.player).length, s.wars.length,
+      s.claims.length, s.alliances.length, Math.floor(me.gold / 5), this.host.speed, this.peaceWar, this.panelOpen, s.ended ? 1 : 0].join('|');
+    if (sig !== this.sig) { this.sig = sig; this.render(s); }
+    this.live();
+    if (s.events.length && s.events[0].id !== this.eventShown && !this.peaceWar) this.showEvent(s, s.events[0]);
+    if (s.ended && !this.endShown) this.showEnd(s);
+  }
+
+  private live() {
+    const s = this.host.state();
+    if (!s) return;
+    const me = s.nations[s.player];
+    const cap = troopCap(s, this.host.world, s.player);
+    const set = (id: string, v: string) => { const el = document.getElementById(id); if (el && el.textContent !== v) el.textContent = v; };
+    set('v-troops', `${formatTroops(me.troops)} / ${formatTroops(cap)}`);
+    const bar = document.getElementById('troop-bar');
+    if (bar) bar.style.width = `${Math.min(100, (me.troops / Math.max(1, cap)) * 100)}%`;
+    const send = Math.floor(me.troops * this.host.ratio);
+    set('v-send', formatTroops(send));
+    set('v-send2', formatTroops(send));
+    set('v-ratio', `${Math.round(this.host.ratio * 100)}%`);
+    for (const a of s.attacks) if (a.by === s.player) set(`atk-${a.id}`, `${formatTroops(a.troops)} · ${Math.floor(a.progress * 100)}%`);
+  }
+
+  private render(s: State) {
+    const w = this.host.world;
+    const me = s.nations[s.player];
+    const income = monthlyIncome(s, s.player);
+    const share = realmShare(s, w, s.player);
+    const speeds = ['⏸', '1×', '2×', '3×', '4×'];
+    const top = `<div class="topbar">
+      <div class="me">${chip(me.color)}<b>${me.full}</b></div>
+      <div class="stat troops" title="兵力 / 上限。兵力随时间回复，越接近上限回复越慢。"><span>兵</span><b id="v-troops"></b><i class="bar"><i id="troop-bar"></i></i></div>
+      <div class="stat" title="国库与每月收支（含养兵开支）"><span>金</span><b>${fmt(me.gold)}</b><small class="${income >= 0 ? 'up' : 'down'}">${income >= 0 ? '+' : ''}${income.toFixed(1)}/月</small></div>
+      <div class="stat ${me.stability < 35 ? 'warn' : ''}" title="稳定度影响收入与兵力回复；过低会生叛乱。扩张过度（${Math.round(overextension(s, s.player))}%）会拉低稳定。"><span>稳</span><b>${Math.round(me.stability)}</b></div>
+      <div class="stat ${me.infamy >= 50 ? 'warn' : ''}" title="恶名：50 以上邻国可能合纵，70 以上合纵之师会来伐。每月自然下降。"><span>恶名</span><b>${Math.round(me.infamy)}</b></div>
+      <div class="stat" title="据有天下 ${Math.round(WIN_SHARE * 100)}% 之地即一统"><span>疆域</span><b>${(share * 100).toFixed(1)}%</b><i class="bar"><i style="width:${Math.min(100, (share / WIN_SHARE) * 100)}%"></i></i></div>
+      <div class="date"><b>${dateLabel(Math.min(s.month, TOTAL_MONTHS - 1))}</b></div>
+      <div class="speed">${speeds.map((t, i) => `<button class="${this.host.speed === i ? 'on' : ''}" data-a="speed" data-id="${i}">${t}</button>`).join('')}</div>
+      <button class="btn ghost" data-a="menu" title="存档与菜单">☰</button>
+    </div>`;
+
+    const army = `<div class="army card">
+      <label>出兵比例 <b id="v-ratio"></b> · 每次出兵 <b id="v-send"></b></label>
+      <input id="ratio" type="range" min="5" max="100" step="5" value="${Math.round(this.host.ratio * 100)}" />
+      <button class="btn" data-a="recruit" ${me.gold < RECRUIT_COST ? 'disabled' : ''} title="花 ${RECRUIT_COST} 金立即补充兵力">募兵 · ${RECRUIT_COST} 金</button>
+    </div>`;
+
+    const myAttacks = s.attacks.filter((a) => a.by === s.player);
+    const attacks = myAttacks.length ? `<div class="card"><h3>进军中</h3>${myAttacks.map((a) => `<div class="row">
+      <button class="link" data-a="goto" data-id="${a.target}">${esc(w.provs[a.target].name)}</button><span class="mono" id="atk-${a.id}"></span>
+      <button class="btn tiny" data-a="retreat" data-id="${a.id}" title="撤回，保留七成半兵力">撤军</button></div>`).join('')}</div>` : '';
+
+    const wars = warsOf(s, s.player);
+    const warsHtml = wars.length ? `<div class="card"><h3>战事</h3>${wars.map((war) => {
+      const side = sideOf(war, s.player)!;
+      const other = side === 'att' ? 'def' : 'att';
+      const score = warScore(s, war, side);
+      const lead = war[side][0] === s.player;
+      return `<div class="war"><div class="row"><b>${esc(war.name)}</b><span class="score ${score > 0 ? 'up' : score < 0 ? 'down' : ''}">${score > 0 ? '+' : ''}${score}</span></div>
+        <div class="sides">${war[side].map((id) => chip(s.nations[id].color) + s.nations[id].name).join(' ')} <span class="vs">对</span> ${war[other].map((id) => chip(s.nations[id].color) + s.nations[id].name).join(' ')}</div>
+        ${lead ? `<button class="btn tiny" data-a="peace" data-id="${war.id}">议和</button>` : `<small class="muted">由${nameOf(s, war[side][0])}主持议和</small>`}</div>`;
+    }).join('')}</div>` : '';
+
+    const recent = s.log.slice(-6).reverse().map((l) => `<li class="k-${l.kind}"><span>${dateLabel(l.month).replace(/年.*/, '年')}</span>${esc(l.text)}</li>`).join('');
+
+    this.hud.innerHTML = `${top}
+      <aside class="left">${army}${attacks}${warsHtml}<div class="card log"><h3>纪事</h3><ul>${recent}</ul></div></aside>
+      <aside class="right ${this.panelOpen && this.host.selected >= 0 ? '' : 'closed'}">${this.host.selected >= 0 ? this.provPanel(s, this.host.selected) : ''}</aside>
+      ${this.host.selected < 0 ? '<div class="hint">点选城邑查看详情；右键邻近城邑即可出兵</div>' : ''}`;
+    if (this.peaceWar !== null) this.renderPeace(s);
+  }
+
+  private provPanel(s: State, p: number) {
+    const w = this.host.world;
+    const g = w.provs[p];
+    const pr = s.provs[p];
+    const owner = pr.owner ? s.nations[pr.owner] : null;
+    const ctrl = pr.controller ? s.nations[pr.controller] : null;
+    const isMine = pr.owner === s.player;
+    const occupied = pr.owner && pr.controller !== pr.owner;
+    const parts: string[] = [];
+    parts.push(`<div class="phead">${owner ? chip(owner.color) : chip('#8b7d68')}<h2>${esc(g.name)}</h2>
+      <button class="btn ghost tiny close" data-a="close">✕</button></div>
+      <div class="ptags"><span>${owner ? owner.full : '蛮荒之地'}${owner && owner.capital === p ? ' · 都城' : ''}</span>
+      ${occupied ? `<span class="tag bad">为${ctrl ? ctrl.full : '?'}所占</span>` : ''}
+      ${pr.owner && !pr.core ? '<span class="tag">新附</span>' : ''}</div>`);
+    const blds = (['city', 'fort', 'market'] as Building[]).filter((b) => pr[b]).map((b) => ({ city: '城池', fort: '关隘', market: '市集' })[b]);
+    parts.push(`<dl class="facts"><dt>发展</dt><dd>${pr.dev}</dd><dt>地形</dt><dd>${terrainName(g.rough)}</dd>
+      <dt>守备</dt><dd>约 ${formatTroops(defenseOf(s, w, p))}</dd><dt>建筑</dt><dd>${blds.join('、') || '无'}</dd></dl>`);
+    const battle = BATTLES[g.id];
+    if (battle) parts.push(`<blockquote class="battle">⚔ ${esc(battle)}</blockquote>`);
+
+    // 军事
+    const ca = canAttack(s, w, s.player, p);
+    const mine = s.attacks.find((a) => a.by === s.player && a.target === p);
+    if (ca.ok) parts.push(`<button class="btn primary wide" data-a="attack" data-id="${p}">进攻 · 出兵 <span id="v-send2">${formatTroops(s.nations[s.player].troops * this.host.ratio)}</span></button>`);
+    else if (!isMine || occupied) parts.push(`<p class="muted small">无法进攻：${ca.why}</p>`);
+    if (mine) parts.push(`<button class="btn wide" data-a="retreat" data-id="${mine.id}">撤军</button>`);
+
+    // 建设
+    if (isMine && pr.controller === s.player) {
+      const me = s.nations[s.player];
+      const opts: [Building, string, string][] = [['city', '筑城', '兵力上限 +500，发展 +1'], ['fort', '修关隘', '此城守备 ×1.75'], ['market', '开市集', '每月收入增加']];
+      parts.push(`<h3>营建</h3><div class="build">${opts.map(([b, t, tip]) => {
+        const cost = buildCost(s, s.player, b);
+        return pr[b] ? `<button class="btn" disabled>${t} · 已建</button>` : `<button class="btn" data-a="build" data-id="${b}" title="${tip}" ${me.gold < cost ? 'disabled' : ''}>${t} · ${cost} 金<small>${tip}</small></button>`;
+      }).join('')}</div>`);
+    }
+
+    // 外交
+    if (owner && owner.id !== s.player && owner.alive) parts.push(this.diploBlock(s, owner.id, p));
+    return parts.join('');
+  }
+
+  private diploBlock(s: State, id: string, p: number) {
+    const w = this.host.world;
+    const n = s.nations[id];
+    const me = s.player;
+    const op = Math.round(s.opinion[id][me] ?? 0);
+    const war = atWar(s, me, id);
+    const ally = allied(s, me, id);
+    const truce = truceUntil(s, me, id);
+    const claimed = hasClaim(s, me, p), pending = claimPending(s, me, p);
+    const anyClaim = s.provs.some((x, i) => x.owner === id && hasClaim(s, me, i));
+    const status = war ? '<span class="tag bad">交战中</span>' : ally ? '<span class="tag good">盟国</span>' : truce ? `<span class="tag">停战至${dateLabel(truce)}</span>` : '<span class="tag">和平</span>';
+    const coal = (s.coalitions[me] ?? []).includes(id) ? '<span class="tag bad">合纵抗你</span>' : '';
+    const btn = (a: string, t: string, dis = false, tip = '') => `<button class="btn" data-a="${a}" data-id="${id}" ${dis ? 'disabled' : ''} title="${esc(tip)}">${t}</button>`;
+    const rows: string[] = [];
+    if (!war) {
+      const adjacent = w.provs[p].neighbors.some((x) => s.provs[x].owner === me || s.provs[x].controller === me);
+      if (!claimed && !pending && adjacent) rows.push(`<button class="btn" data-a="claim" data-id="${p}" ${s.nations[me].gold < COST.claim ? 'disabled' : ''} title="${CLAIM_MONTHS} 个月后可名正言顺地宣战">宣称此城 · ${COST.claim} 金</button>`);
+      rows.push(btn('war', `宣战${anyClaim ? '' : '（师出无名）'}`, false, anyClaim ? '已有宣称，名正言顺' : '没有宣称：稳定 -12，恶名 +5'));
+      if (!ally) rows.push(btn('ally', '求结盟'));
+      else rows.push(btn('unally', '解除盟约'));
+    }
+    rows.push(btn('gift', `赠礼 · ${COST.gift} 金`, s.nations[me].gold < COST.gift));
+    return `<h3>${chip(n.color)}${n.full}</h3>
+      <div class="ptags">${status}${coal}${claimed ? '<span class="tag good">已宣称此城</span>' : pending ? '<span class="tag">宣称筹备中</span>' : ''}</div>
+      <dl class="facts"><dt>对你好感</dt><dd class="${op < 0 ? 'down' : 'up'}">${op > 0 ? '+' : ''}${op}</dd><dt>兵力</dt><dd>约 ${formatTroops(n.troops)}</dd>
+      <dt>疆域</dt><dd>${(realmShare(s, w, id) * 100).toFixed(1)}%</dd><dt>盟友</dt><dd>${alliesOf(s, id).map((a) => s.nations[a].name).join('、') || '无'}</dd></dl>
+      <div class="build">${rows.join('')}</div>`;
+  }
+
+  // ---------- 议和 ----------
+
+  private renderPeace(s: State) {
+    const war = s.wars.find((x) => x.id === this.peaceWar);
+    if (!war) { this.peaceWar = null; this.closeModal(); return; }
+    const w = this.host.world;
+    const side = sideOf(war, s.player)!;
+    const other = side === 'att' ? 'def' : 'att';
+    const score = warScore(s, war, side);
+    const form = this.modal.querySelector('form');
+    const picked = new Set<number>(form ? [...form.querySelectorAll<HTMLInputElement>('input[name=p]:checked')].map((x) => Number(x.value)) : []);
+    const rep = form ? (form.querySelector<HTMLInputElement>('input[name=rep]')?.checked ?? false) : false;
+    const concede = form ? (form.querySelector<HTMLInputElement>('input[name=mode][value=give]')?.checked ?? false) : score < 0;
+
+    const demandable = s.provs.map((p, i) => [p, i] as const).filter(([p]) => p.owner && war[other].includes(p.owner) && p.controller && war[side].includes(p.controller));
+    const givable = s.provs.map((p, i) => [p, i] as const).filter(([p]) => p.owner && war[side].includes(p.owner) && p.controller && war[other].includes(p.controller));
+    const list = concede ? givable : demandable;
+    const loser = concede ? side : other;
+    const chosen = list.filter(([, i]) => picked.has(i)).map(([, i]) => i);
+    const cost = peaceCost(s, war, chosen, rep, loser);
+    let ok: boolean;
+    if (concede) {
+      const theirs = warScore(s, war, other);
+      const exhaustion = Math.min(20, (s.month - war.start) / 2);
+      ok = theirs <= 0 ? true : cost >= theirs - exhaustion * 0.5;
+    } else ok = peaceAcceptable(s, war, side, chosen, rep);
+    const white = !chosen.length && !rep;
+    const items = list.map(([p, i]) => `<label class="pick"><input type="checkbox" name="p" value="${i}" ${picked.has(i) ? 'checked' : ''}/>
+      ${chip(s.nations[p.owner!].color)}${esc(w.provs[i].name)}<small>发展 ${p.dev}</small><b>${provinceCost(s, war, i, loser)}</b></label>`).join('');
+    this.modal.className = 'show';
+    this.modal.innerHTML = `<div class="dialog peace"><h2>${esc(war.name)} · 议和</h2>
+      <p>战争分数 <b class="${score >= 0 ? 'up' : 'down'}">${score > 0 ? '+' : ''}${score}</b>　交战 ${s.month - war.start} 个月</p>
+      <form>
+        <div class="seg"><label><input type="radio" name="mode" value="take" ${concede ? '' : 'checked'}/>索取</label><label><input type="radio" name="mode" value="give" ${concede ? 'checked' : ''}/>求和（让出）</label></div>
+        <div class="picks">${items || `<p class="muted">${concede ? '敌方没有占领你的城邑。' : '你还没有占领敌方城邑。占领越多，能索取的越多。'}</p>`}</div>
+        <label class="pick"><input type="checkbox" name="rep" ${rep ? 'checked' : ''}/>${concede ? '支付赔款' : '索要赔款'}<small>国库三成，最多 400 金</small><b>10</b></label>
+      </form>
+      <p class="verdict ${ok ? 'up' : 'down'}">${white ? '白和：各守疆界。' : `条件合计 ${cost} 分。`}${ok ? '对方会接受。' : concede ? '对方嫌不够。' : '对方不会接受，战果还不够。'}</p>
+      <div class="actions"><button class="btn" data-a="peace-cancel">再打一阵</button><button class="btn primary" data-a="peace-send" ${ok ? '' : 'disabled'}>遣使议和</button></div></div>`;
+    this.modal.querySelector('form')!.addEventListener('change', () => this.renderPeace(s), { once: true });
+  }
+
+  private sendPeace(s: State) {
+    const war = s.wars.find((x) => x.id === this.peaceWar);
+    if (!war) return;
+    const side = sideOf(war, s.player)!;
+    const other = side === 'att' ? 'def' : 'att';
+    const form = this.modal.querySelector('form')!;
+    const picked = [...form.querySelectorAll<HTMLInputElement>('input[name=p]:checked')].map((x) => Number(x.value));
+    const rep = form.querySelector<HTMLInputElement>('input[name=rep]')!.checked;
+    const concede = form.querySelector<HTMLInputElement>('input[name=mode][value=give]')!.checked;
+    applyPeace(s, this.host.world, war, concede ? other : side, picked, rep);
+    this.peaceWar = null;
+    this.closeModal();
+    this.toast('和约已成。');
+  }
+
+  // ---------- 事件 ----------
+
+  private showEvent(s: State, e: PlayerEvent) {
+    this.eventShown = e.id;
+    const w = this.host.world;
+    const war = 'warId' in e ? s.wars.find((x) => x.id === e.warId) : undefined;
+    if ('warId' in e && !war) { s.events.shift(); this.eventShown = -1; return; }
+    const from = 'from' in e ? s.nations[e.from] : null;
+    const head = from ? `${chip(from.color)}${from.full}` : '';
+    const terms = (provs: number[], rep: boolean) => [provs.map((p) => w.provs[p].name).join('、'), rep ? '赔款' : ''].filter(Boolean).join('，') || '无';
+    let body = '', actions = '';
+    switch (e.kind) {
+      case 'peaceDemand':
+        body = `<h2>${head}提出和约</h2><p>${esc(war!.name)}战况不利。对方要求：<b>${esc(terms(e.provs, e.reparations))}</b>。</p><p class="muted">拒绝则继续交战，对方之后还会再提。</p>`;
+        actions = `<button class="btn" data-a="ev-no">拒绝</button><button class="btn primary" data-a="ev-yes">接受</button>`; break;
+      case 'peaceOffer':
+        body = `<h2>${head}遣使求和</h2><p>对方愿以 <b>${esc(terms(e.provs, e.reparations))}</b> 求和。</p>`;
+        actions = `<button class="btn" data-a="ev-no">继续进攻</button><button class="btn primary" data-a="ev-yes">准和</button>`; break;
+      case 'whitePeace':
+        body = `<h2>${head}提议罢兵</h2><p>${esc(war!.name)}久战不决，对方提议白和，各守疆界。</p>`;
+        actions = `<button class="btn" data-a="ev-no">拒绝</button><button class="btn primary" data-a="ev-yes">罢兵</button>`; break;
+      case 'allianceOffer':
+        body = `<h2>${head}请求结盟</h2><p>结盟后，一方遇敌，另一方会被请求出兵。拒绝援助会断盟并伤好感。</p>`;
+        actions = `<button class="btn" data-a="ev-no">婉拒</button><button class="btn primary" data-a="ev-yes">结盟</button>`; break;
+      case 'callToArms': {
+        const enemy = e.side === 'att' ? war!.def[0] : war!.att[0];
+        body = `<h2>${head}请你出兵</h2><p>${esc(war!.name)}：${from!.full}请求你一同对抗${nameOf(s, enemy)}。拒绝则盟约破裂，稳定 -5。</p>`;
+        actions = `<button class="btn" data-a="ev-no">拒绝</button><button class="btn primary" data-a="ev-yes">出兵</button>`; break;
+      }
+      case 'battle': {
+        const g = w.provs[e.prov];
+        const pr = s.provs[e.prov];
+        body = `<h2>⚔ ${esc(g.name)}易手</h2><p>${nameOf(s, pr.controller)}攻占${esc(g.name)}。</p><blockquote class="battle">${esc(BATTLES[g.id] ?? '')}</blockquote>`;
+        actions = `<button class="btn" data-a="ev-goto" data-id="${e.prov}">看看</button><button class="btn primary" data-a="ev-ok">知道了</button>`; break;
+      }
+      case 'coalition': {
+        const t = s.nations[e.target];
+        const isMe = e.target === s.player;
+        body = `<h2>合纵${isMe ? '抗你' : `抗${t.name}`}</h2><p>${e.members.map((m) => chip(s.nations[m].color) + s.nations[m].name).join('、')}${isMe ? '畏你扩张太快，结成合纵。恶名过 70 时合纵之师会来伐；恶名降到 30 以下合纵自散。' : `结成合纵，共抗${t.full}。`}</p>`;
+        actions = `<button class="btn primary" data-a="ev-ok">知道了</button>`; break;
+      }
+    }
+    this.modal.className = 'show';
+    this.modal.innerHTML = `<div class="dialog event">${body}<div class="actions">${actions}</div></div>`;
+  }
+
+  private resolveEvent(s: State, yes: boolean) {
+    const e = s.events.shift();
+    this.eventShown = -1;
+    this.closeModal();
+    if (!e) return;
+    const w = this.host.world;
+    const war = 'warId' in e ? s.wars.find((x) => x.id === e.warId) : undefined;
+    if (!yes) {
+      if (e.kind === 'callToArms' && war) refuseCall(s, war, s.player, e.from);
+      return;
+    }
+    switch (e.kind) {
+      case 'peaceDemand': if (war) applyPeace(s, w, war, sideOf(war, e.from)!, e.provs, e.reparations); break;
+      case 'peaceOffer': if (war) applyPeace(s, w, war, sideOf(war, e.from) === 'att' ? 'def' : 'att', e.provs, e.reparations); break;
+      case 'whitePeace': if (war) applyPeace(s, w, war, sideOf(war, e.from)!, [], false); break;
+      case 'allianceOffer': makeAlliance(s, s.player, e.from); break;
+      case 'callToArms': if (war) joinWar(s, war, s.player, e.side); break;
+    }
+    this.sig = '';
+  }
+
+  // ---------- 结局 ----------
+
+  private showEnd(s: State) {
+    this.endShown = true;
+    const w = this.host.world;
+    const rank = s.order.filter((id) => !s.nations[id].minor).sort((a, b) => realmShare(s, w, b) - realmShare(s, w, a));
+    this.modal.className = 'show';
+    this.modal.innerHTML = `<div class="dialog end ${s.ended!.win ? 'win' : 'lose'}"><h2>${s.ended!.win ? '天下一统' : '霸业未竟'}</h2>
+      <p>${esc(s.ended!.text)}</p><p class="muted">${dateLabel(Math.min(s.month, TOTAL_MONTHS - 1))}</p>
+      <ol class="rank">${rank.map((id) => `<li>${chip(s.nations[id].color)}${s.nations[id].full}<b>${s.nations[id].alive ? (realmShare(s, w, id) * 100).toFixed(1) + '%' : '已亡'}</b></li>`).join('')}</ol>
+      <div class="actions"><button class="btn" data-a="end-stay">看看地图</button><button class="btn primary" data-a="quit">再来一局</button></div></div>`;
+  }
+
+  private showMenuDialog() {
+    this.modal.className = 'show';
+    this.modal.innerHTML = `<div class="dialog"><h2>菜单</h2>
+      <div class="col"><button class="btn" data-a="save">存档</button><button class="btn" data-a="help">怎么玩</button>
+      <button class="btn" data-a="quit">回到开局画面</button><button class="btn primary" data-a="resume">继续</button></div>
+      <p class="muted small">每年年初自动存档，存在本机浏览器里。</p></div>`;
+  }
+
+  private closeModal() {
+    this.modal.className = '';
+    this.modal.innerHTML = '';
+  }
+
+  // ---------- 点击 ----------
+
+  private onClick(e: Event) {
+    const el = (e.target as HTMLElement).closest<HTMLElement>('[data-a]');
+    if (!el || (el as HTMLButtonElement).disabled) return;
+    const a = el.dataset.a!, id = el.dataset.id ?? '';
+    const s = this.host.state();
+    const w = this.host.world;
+    switch (a) {
+      case 'pick': this.menuPick = id; this.showMenu(); return;
+      case 'diff': this.menuDiff = id as Difficulty; this.showMenu(); return;
+      case 'start': this.host.newGame(this.menuPick, this.menuDiff); return;
+      case 'continue': this.host.continueGame(); return;
+    }
+    if (!s) return;
+    const me = s.player;
+    switch (a) {
+      case 'speed': this.host.setSpeed(Number(id)); break;
+      case 'menu': this.resumeSpeed = this.host.speed; this.host.setSpeed(0); this.showMenuDialog(); break;
+      case 'resume': this.closeModal(); this.host.setSpeed(this.resumeSpeed); break;
+      case 'save': this.toast(this.host.save() ? '已存档。' : '存档失败：浏览器不允许本地存储。', 'ok'); this.closeModal(); break;
+      case 'help': this.modal.innerHTML = `<div class="dialog"><h2>怎么玩</h2>${this.howto()}<div class="actions"><button class="btn primary" data-a="close-modal">好</button></div></div>`; break;
+      case 'quit': this.closeModal(); this.host.quitToMenu(); break;
+      case 'close-modal': this.closeModal(); break;
+      case 'close': this.host.select(-1); break;
+      case 'goto': this.host.focusProv(Number(id)); this.host.select(Number(id)); break;
+      case 'recruit': { const r = recruit(s, w, me); this.toast(r.ok ? `募得 ${formatTroops(r.added!)} 兵。` : r.why!, r.ok ? 'ok' : 'bad'); break; }
+      case 'attack': this.attack(Number(id)); break;
+      case 'retreat': retreat(s, Number(id)); s.mapVersion++; break;
+      case 'build': { const r = build(s, me, this.host.selected, id as Building); this.toast(r.ok ? '营建完成。' : r.why!, r.ok ? 'ok' : 'bad'); break; }
+      case 'claim': { const r = fabricateClaim(s, w, me, Number(id)); this.toast(r.ok ? `宣称筹备中，${CLAIM_MONTHS} 个月后可用。` : r.why!, r.ok ? 'ok' : 'bad'); this.sig = ''; break; }
+      case 'war': this.confirmWar(s, id); break;
+      case 'war-yes': { const r = declareWar(s, w, me, id); this.closeModal(); this.toast(r.ok ? `已向${nameOf(s, id)}宣战。` : r.why!, r.ok ? 'ok' : 'bad'); this.sig = ''; break; }
+      case 'ally': {
+        const r = allianceAcceptance(s, w, me, id);
+        if (r.ok) { makeAlliance(s, me, id); this.toast(`${nameOf(s, id)}愿结盟好。`); } else this.toast(r.why, 'bad');
+        this.sig = ''; break;
+      }
+      case 'unally': breakAlliance(s, me, id); this.sig = ''; break;
+      case 'gift': this.toast(sendGift(s, me, id) ? `${nameOf(s, id)}对你的好感上升。` : '金钱不足。', 'ok'); this.sig = ''; break;
+      case 'peace': this.peaceWar = Number(id); this.host.setSpeed(0); this.renderPeace(s); break;
+      case 'peace-cancel': this.peaceWar = null; this.closeModal(); break;
+      case 'peace-send': this.sendPeace(s); this.sig = ''; break;
+      case 'ev-yes': this.resolveEvent(s, true); break;
+      case 'ev-no': this.resolveEvent(s, false); break;
+      case 'ev-ok': this.resolveEvent(s, true); break;
+      case 'ev-goto': { const p = Number(id); this.resolveEvent(s, true); this.host.focusProv(p); this.host.select(p); break; }
+      case 'end-stay': this.closeModal(); break;
+    }
+  }
+
+  private confirmWar(s: State, id: string) {
+    const me = s.player;
+    const anyClaim = s.provs.some((x, i) => x.owner === id && hasClaim(s, me, i));
+    const ally = allied(s, me, id);
+    const truce = truceUntil(s, me, id) > 0;
+    const helpers = alliesOf(s, id).filter((x) => x !== me);
+    const warns = [
+      !anyClaim && '没有宣称：稳定 -12，恶名 +5。',
+      ally && '对方是你的盟国：背盟稳定 -20，天下诸侯好感大降。',
+      truce && '停战期内毁约：稳定 -15，诸侯好感下降。',
+      helpers.length && `对方盟友${helpers.map((x) => s.nations[x].name).join('、')}可能参战。`,
+    ].filter(Boolean);
+    this.modal.className = 'show';
+    this.modal.innerHTML = `<div class="dialog"><h2>向${nameOf(s, id)}宣战？</h2>
+      ${warns.length ? `<ul class="warns">${warns.map((t) => `<li>${t}</li>`).join('')}</ul>` : '<p>师出有名。</p>'}
+      <div class="actions"><button class="btn" data-a="close-modal">再想想</button><button class="btn danger" data-a="war-yes" data-id="${id}">宣战</button></div></div>`;
+  }
+
+  attack(p: number) {
+    const s = this.host.state();
+    if (!s || s.ended) return;
+    const ca = canAttack(s, this.host.world, s.player, p);
+    if (!ca.ok) { this.toast(ca.why!, 'bad'); return; }
+    const troops = Math.floor(s.nations[s.player].troops * this.host.ratio);
+    const a = launchAttack(s, this.host.world, s.player, p, troops);
+    if (!a) this.toast('兵力不足，至少要 50 人。', 'bad');
+    this.sig = '';
+  }
+
+  togglePanel(open: boolean) { this.panelOpen = open; }
+  get inGame() { return this.screen === 'game'; }
+  get modalOpen() { return this.modal.className === 'show'; }
+}

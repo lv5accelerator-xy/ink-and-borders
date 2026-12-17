@@ -1,0 +1,197 @@
+// 入口：生成地图、游戏循环、地图上的鼠标与触摸操作。
+import { runAI } from './ai';
+import { Renderer } from './render';
+import { clearSave, loadGame, loadSettings, saveGame, saveMeta, storeSettings } from './save';
+import { TPS, step, type Difficulty, type State } from './sim';
+import { newGame as createGame } from './sim';
+import { UI, type UIHost } from './ui';
+import { buildWorld } from './world';
+
+const world = buildWorld();
+const canvas = document.getElementById('map') as HTMLCanvasElement;
+const renderer = new Renderer(canvas, world, `${import.meta.env.BASE_URL}terrain.webp`);
+const settings = loadSettings();
+
+let state: State | null = null;
+let lastSpeed = 1;
+let lastSavedYear = -1;
+const SPEED_MULT = [0, 1, 2, 3, 5];
+
+const host: UIHost = {
+  world,
+  state: () => state,
+  selected: -1,
+  speed: 0,
+  ratio: settings.ratio,
+  setSpeed(v) {
+    if (v > 0) lastSpeed = v;
+    host.speed = v;
+  },
+  setRatio(v) { host.ratio = v; storeSettings({ ratio: v }); },
+  select(p) { host.selected = p; },
+  newGame(player: string, diff: Difficulty) {
+    state = createGame(world, player, diff);
+    host.selected = state.nations[player].capital;
+    lastSavedYear = 0;
+    saveGame(state);
+    start();
+  },
+  continueGame() {
+    state = loadGame();
+    if (!state) { ui.toast('存档读取失败。', 'bad'); clearSave(); ui.showMenu(); return; }
+    host.selected = state.nations[state.player].capital;
+    lastSavedYear = Math.floor(state.month / 12);
+    start();
+  },
+  hasSave: () => saveMeta(),
+  save: () => (state ? saveGame(state) : false),
+  quitToMenu() {
+    if (state && !state.ended) saveGame(state);
+    state = null; host.selected = -1; host.speed = 0;
+    renderer.cam.zoom = renderer.fitZoom();
+    renderer.clamp();
+    ui.showMenu();
+  },
+  focusProv(p) {
+    const g = world.provs[p];
+    renderer.focus(g.cx, g.cy, Math.max(2, renderer.cam.zoom / renderer.fitZoom()));
+  },
+};
+
+const ui = new UI(host);
+
+function start() {
+  ui.enterGame();
+  const cap = world.provs[state!.nations[state!.player].capital];
+  renderer.focus(cap.cx, cap.cy, 2.2);
+  host.setSpeed(0); // 开局先暂停，看清局势
+  ui.toast('已暂停。看清局势后按 1 或点 1× 开始。');
+}
+
+// ---------- 循环 ----------
+
+let acc = 0;
+let last = performance.now();
+function loop(now: number) {
+  const dt = Math.min(0.25, (now - last) / 1000);
+  last = now;
+  if (state && !state.ended && !ui.modalOpen) {
+    acc += dt * TPS * SPEED_MULT[host.speed];
+    let n = 0;
+    while (acc >= 1 && n < 40) {
+      step(state, world, { ai: runAI });
+      acc -= 1; n++;
+      if (state.events.length || state.ended) { acc = 0; break; }
+    }
+    const year = Math.floor(state.month / 12);
+    if (year !== lastSavedYear) { lastSavedYear = year; saveGame(state); }
+  } else acc = 0;
+  renderer.draw(state, host.selected, now);
+  ui.frame();
+  requestAnimationFrame(loop);
+}
+
+// ---------- 地图操作 ----------
+
+const pointers = new Map<number, { x: number; y: number }>();
+let dragFrom: { x: number; y: number; camX: number; camY: number } | null = null;
+let moved = 0;
+let pinch: { d: number; zoom: number } | null = null;
+const tooltip = document.getElementById('tooltip')!;
+
+function local(e: { clientX: number; clientY: number }) {
+  const r = canvas.getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  const p = local(e);
+  pointers.set(e.pointerId, p);
+  if (pointers.size === 1) { dragFrom = { ...p, camX: renderer.cam.x, camY: renderer.cam.y }; moved = 0; }
+  if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), zoom: renderer.cam.zoom };
+    dragFrom = null;
+  }
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  const p = local(e);
+  if (pointers.has(e.pointerId)) pointers.set(e.pointerId, p);
+  if (pinch && pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    const target = pinch.zoom * (d / pinch.d);
+    renderer.zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, target / renderer.cam.zoom);
+    moved = 99;
+    return;
+  }
+  if (dragFrom && pointers.size === 1) {
+    const dx = p.x - dragFrom.x, dy = p.y - dragFrom.y;
+    moved = Math.max(moved, Math.hypot(dx, dy));
+    if (moved > 4) {
+      renderer.cam.x = dragFrom.camX - dx / renderer.cam.zoom;
+      renderer.cam.y = dragFrom.camY - dy / renderer.cam.zoom;
+      renderer.clamp();
+    }
+  }
+  // 悬停提示（仅鼠标）
+  if (e.pointerType === 'mouse' && state && !pointers.size) {
+    const prov = renderer.provAt(p.x, p.y);
+    if (prov >= 0) {
+      const pr = state.provs[prov];
+      const owner = pr.owner ? state.nations[pr.owner].full : '蛮荒';
+      const occ = pr.controller && pr.controller !== pr.owner ? `（${state.nations[pr.controller].name}占）` : '';
+      tooltip.textContent = `${world.provs[prov].name} · ${owner}${occ}`;
+      tooltip.hidden = false;
+      tooltip.style.transform = `translate(${e.clientX + 14}px, ${e.clientY + 12}px)`;
+    } else tooltip.hidden = true;
+  }
+});
+
+function endPointer(e: PointerEvent) {
+  const wasTap = pointers.size === 1 && moved <= 4 && dragFrom;
+  pointers.delete(e.pointerId);
+  if (pointers.size < 2) pinch = null;
+  if (wasTap && e.button === 0 && state) {
+    const p = local(e);
+    const prov = renderer.provAt(p.x, p.y);
+    if (e.shiftKey && prov >= 0) ui.attack(prov);
+    else host.select(prov);
+  }
+  if (!pointers.size) dragFrom = null;
+}
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', (e) => { pointers.delete(e.pointerId); pinch = null; dragFrom = null; });
+canvas.addEventListener('pointerleave', () => { tooltip.hidden = true; });
+
+canvas.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  if (!state) return;
+  const p = local(e);
+  const prov = renderer.provAt(p.x, p.y);
+  if (prov >= 0) { host.select(prov); ui.attack(prov); }
+});
+
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const p = local(e);
+  renderer.zoomAt(p.x, p.y, Math.exp(-e.deltaY * 0.0015));
+}, { passive: false });
+
+window.addEventListener('keydown', (e) => {
+  if (!state || !ui.inGame || (e.target as HTMLElement).tagName === 'INPUT') return;
+  if (e.code === 'Space') { e.preventDefault(); host.setSpeed(host.speed ? 0 : lastSpeed); }
+  else if (/^Digit[0-4]$/.test(e.code)) host.setSpeed(Number(e.code.slice(5)));
+  else if (e.code === 'Escape') host.select(-1);
+});
+
+window.addEventListener('resize', () => { renderer.resize(); renderer.clamp(); });
+window.addEventListener('beforeunload', () => { if (state && !state.ended) saveGame(state); });
+
+renderer.resize();
+renderer.cam.zoom = renderer.fitZoom();
+renderer.clamp();
+ui.showMenu();
+requestAnimationFrame(loop);

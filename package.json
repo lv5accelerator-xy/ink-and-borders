@@ -1,0 +1,28 @@
+{
+  "name": "ink-and-borders",
+  "version": "0.1.0",
+  "description": "山河争色：战国七雄题材的单机实时“填色”争霸网页游戏",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc",
+    "build:map": "python3 scripts/build_map.py"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lv5accelerator-xy/ink-and-borders.git"
+  },
+  "bugs": {
+    "url": "https://github.com/lv5accelerator-xy/ink-and-borders/issues"
+  },
+  "homepage": "https://github.com/lv5accelerator-xy/ink-and-borders#readme",
+  "devDependencies": {
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  },
+  "private": true,
+  "type": "module"
+}

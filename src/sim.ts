@@ -1,0 +1,781 @@
+// 游戏规则与状态推进。状态是纯数据（可直接存档），World 是只读的地理。
+import { BATTLES, INITIAL_INFAMY, INITIAL_WARS, NATIONS, OPINIONS, SEEDS, START_YEAR_BC, END_YEAR_BC, type Personality } from './scenario';
+import type { World } from './world';
+
+export const TPS = 10; // 每秒逻辑帧（1 倍速）
+export const TICKS_PER_MONTH = 30;
+export const TOTAL_MONTHS = (START_YEAR_BC - END_YEAR_BC + 1) * 12;
+export const SAVE_VERSION = 1;
+
+export const COST = { city: 150, fort: 120, market: 100, claim: 30, gift: 50 } as const;
+export const CLAIM_MONTHS = 2;
+export const TRUCE_MONTHS = 24;
+export const CORE_MONTHS = 24;
+export const WIN_SHARE = 0.6;
+
+export type Difficulty = 'easy' | 'normal' | 'hard';
+export type Building = 'city' | 'fort' | 'market';
+
+export interface Nation {
+  id: string; name: string; full: string; color: string;
+  capital: number; ai: Personality; minor: boolean;
+  alive: boolean;
+  troops: number; gold: number; stability: number; infamy: number;
+  nextDemand: number; // AI 下次可以向玩家提出和约的月份
+}
+
+export interface Prov {
+  owner: string | null; controller: string | null;
+  core: boolean; ownedSince: number;
+  dev: number;
+  city: boolean; fort: boolean; market: boolean;
+  garrison: number; // 蛮荒之地的守军
+}
+
+export interface Attack { id: number; by: string; target: number; troops: number; progress: number; }
+export interface War { id: number; name: string; att: string[]; def: string[]; start: number; }
+export interface Claim { by: string; prov: number; ready: number; }
+export interface Truce { a: string; b: string; until: number; }
+export interface LogEntry { month: number; text: string; kind: 'info' | 'war' | 'peace' | 'battle' | 'diplo' | 'bad' | 'good'; }
+
+export type PlayerEvent =
+  | { id: number; kind: 'peaceDemand'; from: string; warId: number; provs: number[]; reparations: boolean }
+  | { id: number; kind: 'peaceOffer'; from: string; warId: number; provs: number[]; reparations: boolean }
+  | { id: number; kind: 'whitePeace'; from: string; warId: number }
+  | { id: number; kind: 'allianceOffer'; from: string }
+  | { id: number; kind: 'callToArms'; from: string; warId: number; side: 'att' | 'def' }
+  | { id: number; kind: 'battle'; prov: number }
+  | { id: number; kind: 'coalition'; target: string; members: string[] };
+
+export interface State {
+  version: number;
+  seed: number; rng: number;
+  tick: number; month: number;
+  player: string; difficulty: Difficulty;
+  nations: Record<string, Nation>;
+  order: string[];
+  provs: Prov[];
+  attacks: Attack[];
+  wars: War[];
+  claims: Claim[];
+  alliances: [string, string][];
+  truces: Truce[];
+  opinion: Record<string, Record<string, number>>;
+  coalitions: Record<string, string[]>;
+  log: LogEntry[];
+  events: PlayerEvent[];
+  battlesSeen: number[];
+  nextId: number;
+  mapVersion: number;
+  ended: null | { win: boolean; text: string };
+}
+
+// ---------- 工具 ----------
+
+export function rand(s: State): number {
+  // mulberry32
+  let t = (s.rng = (s.rng + 0x6d2b79f5) | 0);
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
+export function dateLabel(month: number): string {
+  const year = START_YEAR_BC - Math.floor(month / 12);
+  return `前${year}年${(month % 12) + 1}月`;
+}
+
+export function log(s: State, text: string, kind: LogEntry['kind'] = 'info') {
+  s.log.push({ month: s.month, text, kind });
+  if (s.log.length > 200) s.log.splice(0, s.log.length - 200);
+}
+
+export function nameOf(s: State, id: string | null): string {
+  return id ? s.nations[id]?.full ?? id : '蛮荒';
+}
+
+export function provName(world: World, p: number) { return world.provs[p].name; }
+
+// ---------- 建局 ----------
+
+export function newGame(world: World, player: string, difficulty: Difficulty, seed = Date.now() % 1e9): State {
+  const nations: Record<string, Nation> = {};
+  for (const d of NATIONS) {
+    nations[d.id] = {
+      id: d.id, name: d.name, full: d.full, color: d.color, capital: world.byId.get(d.capital)!,
+      ai: d.ai, minor: d.minor, alive: true, troops: 0, gold: d.minor ? 40 : 120,
+      stability: 60, infamy: INITIAL_INFAMY[d.id] ?? 0, nextDemand: 0,
+    };
+  }
+  const provs: Prov[] = SEEDS.map((row) => ({
+    owner: row[4], controller: row[4], core: row[4] !== null, ownedSince: -CORE_MONTHS,
+    dev: row[5], city: false, fort: false, market: false,
+    garrison: row[4] === null ? 0 : 0,
+  }));
+  for (const n of Object.values(nations)) {
+    provs[n.capital].city = true;
+    provs[n.capital].fort = !n.minor;
+  }
+  provs.forEach((p, i) => { if (p.owner === null) p.garrison = wildGarrison(world, i, p.dev); });
+
+  const opinion: Record<string, Record<string, number>> = {};
+  for (const a of NATIONS) { opinion[a.id] = {}; for (const b of NATIONS) if (a.id !== b.id) opinion[a.id][b.id] = 0; }
+  for (const [a, b, v] of OPINIONS) { opinion[a][b] = v; opinion[b][a] = v; }
+
+  const s: State = {
+    version: SAVE_VERSION, seed, rng: seed | 0, tick: 0, month: 0, player, difficulty,
+    nations, order: NATIONS.map((n) => n.id), provs, attacks: [], wars: [], claims: [],
+    alliances: [], truces: [], opinion, coalitions: {}, log: [], events: [], battlesSeen: [],
+    nextId: 1, mapVersion: 1, ended: null,
+  };
+  for (const n of Object.values(nations)) n.troops = Math.round(troopCap(s, world, n.id) * 0.6);
+  for (const w of INITIAL_WARS) s.wars.push({ id: s.nextId++, name: w.name, att: [...w.att], def: [...w.def], start: 0 });
+  log(s, `${dateLabel(0)}，秦赵两军相持于长平。天下大势，由你执掌${nations[player].full}。`, 'info');
+  return s;
+}
+
+export function wildGarrison(world: World, p: number, dev: number) {
+  return Math.round((350 + world.provs[p].cells.length * 0.6) * dev);
+}
+
+// ---------- 统计 ----------
+
+export function econMult(s: State, id: string) {
+  return 0.55 + (s.nations[id].stability / 100) * 0.6;
+}
+
+export function aiBonus(s: State, id: string) {
+  if (id === s.player) return 1;
+  return s.difficulty === 'easy' ? 0.85 : s.difficulty === 'hard' ? 1.25 : 1;
+}
+
+export function troopCap(s: State, world: World, id: string) {
+  let cap = 400;
+  s.provs.forEach((p, i) => {
+    if (p.owner !== id || p.controller !== id) return;
+    cap += p.dev * (p.core ? 110 : 55) + (p.city ? 500 : 0);
+    void i;
+  });
+  void world;
+  return Math.round(cap * aiBonus(s, id));
+}
+
+export function monthlyIncome(s: State, id: string) {
+  let g = 0;
+  for (const p of s.provs) {
+    if (p.owner !== id || p.controller !== id) continue;
+    g += p.dev * (p.core ? 0.6 : 0.3) + (p.market ? 1 + p.dev * 0.3 : 0) + (p.city ? 0.5 : 0);
+  }
+  g *= econMult(s, id) * aiBonus(s, id);
+  const upkeep = s.nations[id].troops * 0.003;
+  return g - upkeep;
+}
+
+export function ownedDev(s: State, id: string, coreOnly = false) {
+  let d = 0;
+  for (const p of s.provs) if (p.owner === id && (!coreOnly || p.core)) d += p.dev;
+  return d;
+}
+
+export function ownedCells(s: State, world: World, id: string) {
+  let c = 0;
+  s.provs.forEach((p, i) => { if (p.owner === id) c += world.provs[i].cells.length; });
+  return c;
+}
+
+export function controlledCells(s: State, world: World, id: string) {
+  let c = 0;
+  s.provs.forEach((p, i) => { if (p.controller === id) c += world.provs[i].cells.length; });
+  return c;
+}
+
+export function realmShare(s: State, world: World, id: string) {
+  let c = 0;
+  s.provs.forEach((p, i) => { if (p.owner === id && SEEDS[i][4] !== null) c += world.provs[i].cells.length; });
+  return c / world.realmCells;
+}
+
+export function overextension(s: State, id: string) {
+  const total = ownedDev(s, id);
+  if (!total) return 0;
+  return ((total - ownedDev(s, id, true)) / total) * 100;
+}
+
+export function buildCost(s: State, id: string, b: Building) {
+  let have = 0;
+  for (const p of s.provs) if (p.owner === id && p[b]) have++;
+  return Math.round(COST[b] * (1 + have * 0.15));
+}
+
+// ---------- 外交关系 ----------
+
+export function allied(s: State, a: string, b: string) {
+  return s.alliances.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
+}
+export function alliesOf(s: State, a: string) {
+  return s.alliances.flatMap(([x, y]) => (x === a ? [y] : y === a ? [x] : [])).filter((id) => s.nations[id].alive);
+}
+export function truceUntil(s: State, a: string, b: string) {
+  const t = s.truces.find((t) => (t.a === a && t.b === b) || (t.a === b && t.b === a));
+  return t && t.until > s.month ? t.until : 0;
+}
+export function warBetween(s: State, a: string, b: string): War | undefined {
+  return s.wars.find((w) => (w.att.includes(a) && w.def.includes(b)) || (w.att.includes(b) && w.def.includes(a)));
+}
+export function atWar(s: State, a: string, b: string) { return !!warBetween(s, a, b); }
+export function enemiesOf(s: State, a: string): string[] {
+  const out = new Set<string>();
+  for (const w of s.wars) {
+    if (w.att.includes(a)) w.def.forEach((d) => out.add(d));
+    if (w.def.includes(a)) w.att.forEach((d) => out.add(d));
+  }
+  return [...out];
+}
+export function warsOf(s: State, a: string) { return s.wars.filter((w) => w.att.includes(a) || w.def.includes(a)); }
+export function sideOf(w: War, a: string): 'att' | 'def' | null { return w.att.includes(a) ? 'att' : w.def.includes(a) ? 'def' : null; }
+
+export function addOpinion(s: State, a: string, b: string, v: number) {
+  if (a === b || !s.opinion[a]) return;
+  s.opinion[a][b] = Math.max(-100, Math.min(100, (s.opinion[a][b] ?? 0) + v));
+}
+
+export function hasClaim(s: State, by: string, prov: number) {
+  return s.claims.some((c) => c.by === by && c.prov === prov && c.ready <= s.month);
+}
+export function claimPending(s: State, by: string, prov: number) {
+  return s.claims.some((c) => c.by === by && c.prov === prov && c.ready > s.month);
+}
+
+/** 两国是否接壤（按控制的土地）。 */
+export function neighbors(s: State, world: World, a: string): Set<string | null> {
+  const out = new Set<string | null>();
+  s.provs.forEach((p, i) => {
+    if (p.controller !== a && p.owner !== a) return;
+    for (const n of world.provs[i].neighbors) {
+      const o = s.provs[n].owner;
+      if (o !== a) out.add(o);
+    }
+  });
+  return out;
+}
+
+// ---------- 军事 ----------
+
+export function terrainMul(world: World, p: number) { return 1 + world.provs[p].rough * 1.1; }
+
+/** 某省当前的守备力量（不含攻方）。 */
+export function defenseOf(s: State, world: World, p: number): number {
+  const pr = s.provs[p];
+  const tm = terrainMul(world, p) * (pr.fort ? 1.75 : 1) * (pr.controller && s.nations[pr.controller].capital === p ? 1.25 : 1);
+  if (!pr.controller) return pr.garrison * tm;
+  const d = s.nations[pr.controller];
+  const cells = Math.max(1, controlledCells(s, world, d.id));
+  const share = (d.troops / cells) * world.provs[p].cells.length;
+  return (share * 1.4 + pr.dev * 30) * tm;
+}
+
+export function canAttack(s: State, world: World, by: string, p: number): { ok: boolean; why?: string } {
+  const pr = s.provs[p];
+  if (pr.controller === by) return { ok: false, why: '已在你的控制之下' };
+  const touching = world.provs[p].neighbors.some((n) => s.provs[n].controller === by);
+  if (!touching) return { ok: false, why: '需要与你控制的土地相邻' };
+  if (pr.controller === null) return { ok: true };
+  if (!atWar(s, by, pr.controller)) return { ok: false, why: `与${nameOf(s, pr.controller)}并未交战` };
+  return { ok: true };
+}
+
+export function launchAttack(s: State, world: World, by: string, p: number, troops: number): Attack | null {
+  const n = s.nations[by];
+  troops = Math.floor(Math.min(troops, n.troops));
+  if (troops < 50 || !canAttack(s, world, by, p).ok) return null;
+  n.troops -= troops;
+  const existing = s.attacks.find((a) => a.by === by && a.target === p);
+  if (existing) { existing.troops += troops; return existing; }
+  const a: Attack = { id: s.nextId++, by, target: p, troops, progress: 0 };
+  s.attacks.push(a);
+  return a;
+}
+
+function endAttack(s: State, a: Attack, refund: number) {
+  s.nations[a.by].troops += Math.max(0, Math.floor(a.troops * refund));
+  s.attacks = s.attacks.filter((x) => x !== a);
+}
+
+export function retreat(s: State, attackId: number) {
+  const a = s.attacks.find((x) => x.id === attackId);
+  if (a) endAttack(s, a, 0.75);
+}
+
+function setController(s: State, world: World, p: number, by: string) {
+  const pr = s.provs[p];
+  const prev = pr.controller;
+  pr.controller = by;
+  if (pr.owner === null) {
+    // 开拓蛮荒：直接成为属地
+    pr.owner = by; pr.core = false; pr.ownedSince = s.month; pr.garrison = 0;
+    s.nations[by].infamy += pr.dev * 0.5;
+    if (by === s.player) log(s, `开拓${provName(world, p)}，纳入版图。`, 'good');
+  } else if (by === s.player || prev === s.player || pr.owner === s.player) {
+    const what = pr.owner === by ? `收复${provName(world, p)}` : `${nameOf(s, by)}攻占${provName(world, p)}`;
+    log(s, what, by === s.player ? 'good' : 'bad');
+  }
+  if (BATTLES[world.provs[p].id] && !s.battlesSeen.includes(p) && prev && pr.owner !== null) {
+    s.battlesSeen.push(p);
+    s.events.push({ id: s.nextId++, kind: 'battle', prov: p });
+  }
+  s.mapVersion++;
+  // 被占领者的其他进攻若失去依托，在下次检查时撤回
+  if (prev && s.nations[prev] && !s.provs.some((x) => x.controller === prev)) checkCollapse(s, world, prev);
+}
+
+function stepAttacks(s: State, world: World) {
+  for (const a of [...s.attacks]) {
+    const pr = s.provs[a.target];
+    const att = s.nations[a.by];
+    if (!att.alive) { s.attacks = s.attacks.filter((x) => x !== a); continue; }
+    const ok = canAttack(s, world, a.by, a.target);
+    if (!ok.ok) { endAttack(s, a, pr.controller === a.by ? 1 : 0.7); continue; }
+    const def = Math.max(30, defenseOf(s, world, a.target));
+    const r = a.troops / def;
+    const pr8 = (0.0055 * Math.pow(Math.min(r, 3), 0.8)) / terrainMul(world, a.target);
+    a.progress += pr8;
+    // 攻方每推进 1 单位，折损守备力量的一半
+    a.troops -= 0.5 * def * pr8;
+    if (pr.controller) {
+      const d = s.nations[pr.controller];
+      const cells = Math.max(1, controlledCells(s, world, d.id));
+      const local = (d.troops / cells) * world.provs[a.target].cells.length;
+      d.troops = Math.max(0, d.troops - 0.8 * local * pr8);
+    } else {
+      pr.garrison = Math.max(0, pr.garrison - pr.garrison * pr8 * 0.9);
+    }
+    if (a.troops <= 1) {
+      s.attacks = s.attacks.filter((x) => x !== a);
+      if (a.by === s.player) log(s, `进攻${provName(world, a.target)}的军队兵尽而退。`, 'bad');
+      continue;
+    }
+    if (a.progress >= 1) {
+      s.attacks = s.attacks.filter((x) => x !== a);
+      setController(s, world, a.target, a.by);
+      att.troops += Math.floor(a.troops);
+      // 同一省份上的其他进攻
+      for (const o of s.attacks.filter((x) => x.target === a.target)) {
+        if (o.by === a.by || !canAttack(s, world, o.by, a.target).ok) endAttack(s, o, 0.9);
+        else o.progress = Math.min(o.progress, 0.2);
+      }
+    }
+  }
+}
+
+/** 一国已无任何控制的土地：灭国，其土地归占领者。 */
+function checkCollapse(s: State, world: World, id: string) {
+  const n = s.nations[id];
+  if (!n.alive) return;
+  if (s.provs.some((p) => p.controller === id)) return;
+  // 失去全部土地：所有自有省份归当前控制者
+  s.provs.forEach((p, i) => {
+    if (p.owner === id) {
+      p.owner = p.controller; p.core = false; p.ownedSince = s.month;
+      if (p.controller) addInfamy(s, world, p.controller, p.dev, hasClaim(s, p.controller, i));
+    }
+  });
+  destroy(s, id, `${n.full}已亡`);
+}
+
+function destroy(s: State, id: string, text: string) {
+  const n = s.nations[id];
+  n.alive = false; n.troops = 0;
+  s.attacks = s.attacks.filter((a) => a.by !== id);
+  for (const w of s.wars) { w.att = w.att.filter((x) => x !== id); w.def = w.def.filter((x) => x !== id); }
+  s.wars = s.wars.filter((w) => w.att.length && w.def.length);
+  s.alliances = s.alliances.filter(([a, b]) => a !== id && b !== id);
+  delete s.coalitions[id];
+  for (const k of Object.keys(s.coalitions)) s.coalitions[k] = s.coalitions[k].filter((x) => x !== id);
+  s.claims = s.claims.filter((c) => c.by !== id);
+  log(s, `${text}。`, id === s.player ? 'bad' : 'war');
+  s.mapVersion++;
+}
+
+export function addInfamy(s: State, world: World, by: string, dev: number, claimed: boolean) {
+  const gain = dev * (claimed ? 1.5 : 3);
+  s.nations[by].infamy += gain;
+  const nb = neighbors(s, world, by);
+  for (const o of s.order) {
+    if (o === by || !s.nations[o].alive) continue;
+    addOpinion(s, o, by, -gain * (nb.has(o) ? 1.2 : 0.5));
+  }
+}
+
+// ---------- 宣战、结盟、和谈 ----------
+
+export function declareWar(s: State, world: World, by: string, target: string): { ok: boolean; why?: string; war?: War } {
+  if (by === target || !s.nations[target].alive) return { ok: false, why: '无效目标' };
+  if (atWar(s, by, target)) return { ok: false, why: '已在交战' };
+  const n = s.nations[by];
+  const claimed = s.provs.some((p, i) => p.owner === target && hasClaim(s, by, i));
+  const truce = truceUntil(s, by, target) > 0;
+  const wasAlly = allied(s, by, target);
+  if (wasAlly) {
+    s.alliances = s.alliances.filter(([a, b]) => !((a === by && b === target) || (a === target && b === by)));
+    n.stability -= 20;
+    for (const o of s.order) addOpinion(s, o, by, -25);
+    log(s, `${n.full}背盟攻打${nameOf(s, target)}，天下侧目。`, 'bad');
+  }
+  if (!claimed) { n.stability -= 12; n.infamy += 5; }
+  if (truce) { n.stability -= 15; for (const o of s.order) addOpinion(s, o, by, -15); }
+  addOpinion(s, target, by, -40);
+  const war: War = { id: s.nextId++, name: `${n.name}${s.nations[target].name}之战`, att: [by], def: [target], start: s.month };
+  s.wars.push(war);
+  log(s, `${n.full}向${nameOf(s, target)}宣战${claimed ? '' : '（师出无名）'}。`, 'war');
+  // 合纵：攻打合纵对象时，其他成员随同出兵；合纵对象攻打成员时，其他成员来援
+  const coalitionOf = (x: string) => s.coalitions[x] ?? [];
+  if (coalitionOf(target).includes(by)) {
+    for (const m of coalitionOf(target)) if (m !== by && m !== s.player && s.nations[m].alive && !atWar(s, m, target) && !truceUntil(s, m, target)) joinWar(s, war, m, 'att');
+  }
+  if (coalitionOf(by).includes(target)) {
+    for (const m of coalitionOf(by)) if (m !== target && m !== s.player && s.nations[m].alive && !atWar(s, m, by)) joinWar(s, war, m, 'def');
+  }
+  // 守方盟友
+  for (const al of alliesOf(s, target)) {
+    if (al === by || atWar(s, al, by) || allied(s, al, by)) continue;
+    callAlly(s, war, al, 'def', target);
+  }
+  // 攻方盟友
+  for (const al of alliesOf(s, by)) {
+    if (al === target || allied(s, al, target) || atWar(s, al, target) || truceUntil(s, al, target)) continue;
+    callAlly(s, war, al, 'att', by);
+  }
+  s.mapVersion++;
+  return { ok: true, war };
+}
+
+function callAlly(s: State, war: War, ally: string, side: 'att' | 'def', caller: string) {
+  if (ally === s.player) {
+    s.events.push({ id: s.nextId++, kind: 'callToArms', from: caller, warId: war.id, side });
+    return;
+  }
+  const enemyLeader = side === 'def' ? war.att[0] : war.def[0];
+  const will = side === 'def' ? 25 : -5;
+  if ((s.opinion[ally][caller] ?? 0) + will + (-(s.opinion[ally][enemyLeader] ?? 0)) * 0.3 >= 0) joinWar(s, war, ally, side);
+}
+
+export function joinWar(s: State, war: War, who: string, side: 'att' | 'def') {
+  if (war[side].includes(who)) return;
+  war[side].push(who);
+  log(s, `${nameOf(s, who)}加入${war.name}，站在${nameOf(s, war[side][0])}一方。`, 'war');
+  s.mapVersion++;
+}
+
+export function refuseCall(s: State, war: War, who: string, caller: string) {
+  s.alliances = s.alliances.filter(([a, b]) => !((a === who && b === caller) || (a === caller && b === who)));
+  s.nations[who].stability -= 5;
+  addOpinion(s, caller, who, -40);
+  log(s, `${nameOf(s, who)}拒绝援助${nameOf(s, caller)}，盟约破裂。`, 'diplo');
+  void war;
+}
+
+export function allianceAcceptance(s: State, world: World, from: string, to: string): { ok: boolean; why: string } {
+  const op = s.opinion[to][from] ?? 0;
+  if (!s.nations[to].alive) return { ok: false, why: '对方已亡' };
+  if (atWar(s, from, to)) return { ok: false, why: '两国正在交战' };
+  if (allied(s, from, to)) return { ok: false, why: '已是盟国' };
+  if (alliesOf(s, to).length >= 3) return { ok: false, why: '对方盟友已多' };
+  let score = op - 20;
+  // 共同的敌人或威胁
+  const threat = s.order.find((o) => o !== from && o !== to && s.nations[o].alive && (s.opinion[to][o] ?? 0) <= -30 && (s.opinion[from][o] ?? 0) <= -20);
+  if (threat) score += 30;
+  if (enemiesOf(s, to).some((e) => enemiesOf(s, from).includes(e))) score += 30;
+  if ((s.coalitions[from] ?? []).includes(to)) score -= 100;
+  score -= s.nations[from].infamy * 0.5;
+  void world;
+  return score >= 0 ? { ok: true, why: '愿结盟好' } : { ok: false, why: `对方兴趣不足（好感 ${Math.round(op)}）` };
+}
+
+export function makeAlliance(s: State, a: string, b: string) {
+  if (allied(s, a, b)) return;
+  s.alliances.push([a, b]);
+  addOpinion(s, a, b, 20); addOpinion(s, b, a, 20);
+  log(s, `${nameOf(s, a)}与${nameOf(s, b)}结为盟好。`, 'diplo');
+}
+
+export function breakAlliance(s: State, a: string, b: string) {
+  s.alliances = s.alliances.filter(([x, y]) => !((x === a && y === b) || (x === b && y === a)));
+  addOpinion(s, b, a, -30);
+  log(s, `${nameOf(s, a)}与${nameOf(s, b)}解除盟约。`, 'diplo');
+}
+
+export function sendGift(s: State, from: string, to: string): boolean {
+  const n = s.nations[from];
+  if (n.gold < COST.gift) return false;
+  n.gold -= COST.gift;
+  const cur = s.opinion[to][from] ?? 0;
+  addOpinion(s, to, from, Math.max(5, 25 * (1 - Math.max(0, cur) / 100)));
+  log(s, `${nameOf(s, from)}遣使赠礼于${nameOf(s, to)}。`, 'diplo');
+  return true;
+}
+
+export function fabricateClaim(s: State, world: World, by: string, prov: number): { ok: boolean; why?: string } {
+  const pr = s.provs[prov];
+  const n = s.nations[by];
+  if (!pr.owner || pr.owner === by) return { ok: false, why: '只能宣称他国的城邑' };
+  if (hasClaim(s, by, prov) || claimPending(s, by, prov)) return { ok: false, why: '已有宣称' };
+  const near = world.provs[prov].neighbors.some((x) => s.provs[x].owner === by || s.provs[x].controller === by);
+  if (!near) return { ok: false, why: '只能宣称与你接壤的城邑' };
+  if (n.gold < COST.claim) return { ok: false, why: `需要 ${COST.claim} 金` };
+  n.gold -= COST.claim;
+  s.claims.push({ by, prov, ready: s.month + CLAIM_MONTHS });
+  if (by === s.player) log(s, `谋士着手为${provName(world, prov)}罗织名分，${CLAIM_MONTHS}个月后可作为宣战理由。`, 'info');
+  return { ok: true };
+}
+
+export function build(s: State, by: string, prov: number, b: Building): { ok: boolean; why?: string } {
+  const pr = s.provs[prov];
+  if (pr.owner !== by || pr.controller !== by) return { ok: false, why: '只能在自己控制的城邑建造' };
+  if (pr[b]) return { ok: false, why: '已建造' };
+  const cost = buildCost(s, by, b);
+  if (s.nations[by].gold < cost) return { ok: false, why: `需要 ${cost} 金` };
+  s.nations[by].gold -= cost;
+  pr[b] = true;
+  if (b === 'city') pr.dev += 1;
+  s.mapVersion++;
+  return { ok: true };
+}
+
+export const RECRUIT_COST = 100;
+/** 募兵：花金钱立即补充兵力（上限为兵力上限的 110%）。 */
+export function recruit(s: State, world: World, by: string): { ok: boolean; why?: string; added?: number } {
+  const n = s.nations[by];
+  const cap = troopCap(s, world, by);
+  if (n.gold < RECRUIT_COST) return { ok: false, why: `需要 ${RECRUIT_COST} 金` };
+  const room = cap * 1.1 - n.troops;
+  if (room < 50) return { ok: false, why: '兵力已满' };
+  const added = Math.round(Math.min(room, cap * 0.12 + 300));
+  n.gold -= RECRUIT_COST;
+  n.troops += added;
+  return { ok: true, added };
+}
+
+/** 从 side 一方看的战争分数，-100..100。 */
+export function warScore(s: State, war: War, side: 'att' | 'def'): number {
+  const mine = war[side], theirs = war[side === 'att' ? 'def' : 'att'];
+  let theirDev = 0, takenFromThem = 0, myDev = 0, takenFromMe = 0, caps = 0;
+  s.provs.forEach((p, i) => {
+    if (!p.owner) return;
+    if (theirs.includes(p.owner)) {
+      theirDev += p.dev;
+      if (p.controller && mine.includes(p.controller)) { takenFromThem += p.dev; if (s.nations[p.owner].capital === i) caps += 15; }
+    } else if (mine.includes(p.owner)) {
+      myDev += p.dev;
+      if (p.controller && theirs.includes(p.controller)) { takenFromMe += p.dev; if (s.nations[p.owner].capital === i) caps -= 15; }
+    }
+  });
+  const v = (takenFromThem / Math.max(1, theirDev)) * 120 - (takenFromMe / Math.max(1, myDev)) * 120 + caps;
+  return Math.max(-100, Math.min(100, Math.round(v)));
+}
+
+/** 割让某城邑的分数代价。 */
+export function provinceCost(s: State, war: War, prov: number, loserSide: 'att' | 'def') {
+  let total = 0;
+  for (const p of s.provs) if (p.owner && war[loserSide].includes(p.owner)) total += p.dev;
+  return Math.max(4, Math.round((s.provs[prov].dev / Math.max(1, total)) * 110));
+}
+export const REPARATIONS_COST = 10;
+
+export function peaceCost(s: State, war: War, provs: number[], reparations: boolean, loserSide: 'att' | 'def') {
+  return provs.reduce((a, p) => a + provinceCost(s, war, p, loserSide), 0) + (reparations ? REPARATIONS_COST : 0);
+}
+
+/** 对方（AI）是否接受 winnerSide 提出的条件。 */
+export function peaceAcceptable(s: State, war: War, winnerSide: 'att' | 'def', provs: number[], reparations: boolean): boolean {
+  const loserSide = winnerSide === 'att' ? 'def' : 'att';
+  const score = warScore(s, war, winnerSide);
+  const cost = peaceCost(s, war, provs, reparations, loserSide);
+  const months = s.month - war.start;
+  const exhaustion = Math.min(20, months / 2);
+  const loserLeader = war[loserSide][0];
+  // 守方全境已失，只能接受
+  if (!s.provs.some((p) => p.owner === loserLeader && p.controller === loserLeader)) return true;
+  if (!provs.length && !reparations) return score >= -5 || months >= 30;
+  return cost <= score + exhaustion * 0.5 && score > 0;
+}
+
+export function applyPeace(s: State, world: World, war: War, winnerSide: 'att' | 'def', provs: number[], reparations: boolean) {
+  const loserSide = winnerSide === 'att' ? 'def' : 'att';
+  const winners = war[winnerSide], losers = war[loserSide];
+  const wLead = winners[0], lLead = losers[0];
+  const parts: string[] = [];
+  for (const p of provs) {
+    const pr = s.provs[p];
+    if (!pr.owner || !losers.includes(pr.owner)) continue;
+    const taker = pr.controller && winners.includes(pr.controller) ? pr.controller : wLead;
+    const from = pr.owner;
+    pr.owner = taker; pr.controller = taker; pr.core = false; pr.ownedSince = s.month;
+    s.nations[from].stability -= 3;
+    addInfamy(s, world, taker, pr.dev, hasClaim(s, taker, p));
+    s.claims = s.claims.filter((c) => c.prov !== p || c.by !== taker);
+    parts.push(provName(world, p));
+  }
+  if (reparations) {
+    const amt = Math.round(Math.min(400, Math.max(30, s.nations[lLead].gold * 0.3)));
+    s.nations[lLead].gold -= amt; s.nations[wLead].gold += amt;
+    parts.push(`赔款 ${amt} 金`);
+  }
+  // 归还其余占领
+  s.provs.forEach((p) => {
+    if (!p.owner) return;
+    const ownerSide = sideOf(war, p.owner), ctrlSide = p.controller ? sideOf(war, p.controller) : null;
+    if (ownerSide && ctrlSide && ownerSide !== ctrlSide) p.controller = p.owner;
+  });
+  const all = [...war.att, ...war.def];
+  s.attacks = s.attacks.filter((a) => {
+    if (!all.includes(a.by)) return true;
+    const ctrl = s.provs[a.target].controller;
+    if (ctrl && all.includes(ctrl) && sideOf(war, ctrl) !== sideOf(war, a.by)) { s.nations[a.by].troops += Math.floor(a.troops * 0.9); return false; }
+    return true;
+  });
+  for (const a of war.att) for (const d of war.def) s.truces.push({ a, b: d, until: s.month + TRUCE_MONTHS });
+  s.wars = s.wars.filter((w) => w !== war);
+  const terms = parts.length ? parts.join('、') : '白和，各守疆界';
+  log(s, `${war.name}议和：${nameOf(s, wLead)}胜，${terms}。`, 'peace');
+  s.mapVersion++;
+  for (const id of losers) if (!s.provs.some((p) => p.owner === id)) destroy(s, id, `${s.nations[id].full}已亡`);
+}
+
+// ---------- 每月 ----------
+
+function monthly(s: State, world: World) {
+  s.month++;
+  for (const id of s.order) {
+    const n = s.nations[id];
+    if (!n.alive) continue;
+    n.gold += monthlyIncome(s, id);
+    if (n.gold < 0) { n.stability -= 1; n.gold = Math.max(n.gold, -200); }
+    const oe = overextension(s, id);
+    const target = 60 - Math.max(0, oe - 25) * 0.6 - (warsOf(s, id).length ? 5 : 0);
+    n.stability += Math.sign(target - n.stability) * Math.min(1, Math.abs(target - n.stability));
+    n.stability = Math.max(0, Math.min(100, n.stability));
+    n.infamy = Math.max(0, n.infamy - 0.6);
+  }
+  // 化为核心
+  s.provs.forEach((p) => {
+    if (p.owner && !p.core && p.controller === p.owner && s.month - p.ownedSince >= CORE_MONTHS) {
+      p.core = true;
+      s.mapVersion++;
+    }
+  });
+  // 好感回落
+  for (const a of s.order) for (const b of s.order) {
+    if (a === b) continue;
+    const v = s.opinion[a][b];
+    const base = allied(s, a, b) ? 40 : 0;
+    if (v !== base) s.opinion[a][b] = v + Math.sign(base - v) * Math.min(0.5, Math.abs(base - v));
+  }
+  s.truces = s.truces.filter((t) => t.until > s.month);
+  s.claims = s.claims.filter((c) => s.month - c.ready < 120 && s.provs[c.prov].owner !== c.by);
+  revolts(s, world);
+  coalitions(s, world);
+  checkEnd(s, world);
+}
+
+function revolts(s: State, world: World) {
+  for (const id of s.order) {
+    const n = s.nations[id];
+    if (!n.alive || n.stability >= 25) continue;
+    if (rand(s) > 0.08) continue;
+    const cand = s.provs.map((p, i) => [p, i] as const).filter(([p]) => p.owner === id && p.controller === id && !p.core);
+    if (!cand.length) continue;
+    const [p, i] = cand[Math.floor(rand(s) * cand.length)];
+    p.owner = null; p.controller = null; p.core = false; p.garrison = wildGarrison(world, i, p.dev);
+    s.attacks = s.attacks.filter((a) => a.target !== i || a.by !== id);
+    log(s, `${provName(world, i)}民变，脱离${n.full}的统治。`, id === s.player ? 'bad' : 'info');
+    s.mapVersion++;
+  }
+}
+
+function coalitions(s: State, world: World) {
+  for (const id of s.order) {
+    const n = s.nations[id];
+    if (!n.alive) continue;
+    let members = s.coalitions[id] ?? [];
+    if (n.infamy < 30 && members.length) {
+      delete s.coalitions[id];
+      log(s, `针对${n.full}的合纵瓦解。`, 'diplo');
+      continue;
+    }
+    if (n.infamy >= 50) {
+      const cand = s.order.filter((o) => o !== id && s.nations[o].alive && !allied(s, o, id) && (s.opinion[o][id] ?? 0) <= -25);
+      const fresh = cand.filter((c) => !members.includes(c));
+      if (cand.length >= 2 && fresh.length) {
+        const wasEmpty = !members.length;
+        members = [...new Set([...members, ...cand])];
+        s.coalitions[id] = members;
+        if (wasEmpty) {
+          log(s, `${members.map((m) => s.nations[m].name).join('、')}合纵以抗${n.name}！`, 'war');
+          if (id === s.player || members.includes(s.player)) s.events.push({ id: s.nextId++, kind: 'coalition', target: id, members });
+        }
+      }
+    }
+    members = s.coalitions[id] ?? [];
+    if (n.infamy >= 70 && members.length >= 2) {
+      const active = members.filter((m) => s.nations[m].alive);
+      if (active.length >= 2 && !active.some((m) => atWar(s, m, id)) && !active.some((m) => truceUntil(s, m, id))) {
+        const leader = active.slice().sort((a, b) => ownedDev(s, b) - ownedDev(s, a))[0];
+        if (leader === s.player) continue; // 玩家自己决定是否发兵
+        const war: War = { id: s.nextId++, name: `合纵伐${n.name}`, att: [], def: [id], start: s.month };
+        for (const m of active) if (m !== s.player) war.att.push(m);
+        if (!war.att.length) continue;
+        s.wars.push(war);
+        log(s, `合纵之师${war.att.map((m) => s.nations[m].name).join('、')}共伐${n.full}！`, 'war');
+        if (active.includes(s.player)) s.events.push({ id: s.nextId++, kind: 'callToArms', from: war.att[0], warId: war.id, side: 'att' });
+        for (const al of alliesOf(s, id)) if (!war.att.includes(al)) callAlly(s, war, al, 'def', id);
+        s.mapVersion++;
+      }
+    }
+  }
+  void world;
+}
+
+function checkEnd(s: State, world: World) {
+  if (s.ended) return;
+  const me = s.nations[s.player];
+  if (!me.alive) { s.ended = { win: false, text: `${me.full}社稷倾覆。` }; return; }
+  const rivals = s.order.filter((id) => id !== s.player && !s.nations[id].minor && s.nations[id].alive);
+  const share = realmShare(s, world, s.player);
+  if (!rivals.length || share >= WIN_SHARE) {
+    s.ended = { win: true, text: `${me.full}${!rivals.length ? '尽灭六国' : `据有天下六成之地`}，一统天下！` };
+    return;
+  }
+  if (s.month >= TOTAL_MONTHS) {
+    const ranking = s.order.filter((id) => s.nations[id].alive).sort((a, b) => realmShare(s, world, b) - realmShare(s, world, a));
+    const win = ranking[0] === s.player;
+    s.ended = { win, text: win ? `至前${END_YEAR_BC}年，${me.full}疆域冠绝诸侯。` : `至前${END_YEAR_BC}年，天下最强者为${nameOf(s, ranking[0])}。` };
+  }
+}
+
+// ---------- 推进 ----------
+
+export interface Hooks { ai?: (s: State, world: World, phase: 'tick' | 'month') => void; }
+
+export function step(s: State, world: World, hooks: Hooks = {}) {
+  if (s.ended) return;
+  if (s.events.length) return; // 等待玩家处理事件
+  s.tick++;
+  for (const id of s.order) {
+    const n = s.nations[id];
+    if (!n.alive) continue;
+    const cap = troopCap(s, world, id);
+    const f = cap > 0 ? n.troops / cap : 1;
+    if (f < 1) {
+      const regen = cap * 0.0009 * (4 * f * (1 - f) + 0.15) * econMult(s, id) * aiBonus(s, id);
+      n.troops = Math.min(cap, n.troops + regen);
+    } else if (f > 1.05) {
+      n.troops -= (n.troops - cap) * 0.01;
+    }
+  }
+  stepAttacks(s, world);
+  hooks.ai?.(s, world, 'tick');
+  if (s.tick % TICKS_PER_MONTH === 0) {
+    monthly(s, world);
+    hooks.ai?.(s, world, 'month');
+  }
+}
