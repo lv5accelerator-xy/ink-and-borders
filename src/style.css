@@ -166,3 +166,6 @@ aside.right { right: 8px; width: 268px; background: var(--panel); border-radius:
   aside.right { top: auto; bottom: 8px; left: 8px; right: 8px; width: auto; max-height: 55%; z-index: 2; }
   .hint { display: none; }
 }
+/* 国名：交战国红、盟国蓝 */
+.nm.foe { color: #b8231d; font-weight: 700; }
+.nm.ally { color: #1f55b8; font-weight: 700; }

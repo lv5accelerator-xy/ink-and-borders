@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { buildWorld } from '../src/world';
-import { newGame, step, applyPeace, joinWar, refuseCall, TICKS_PER_MONTH, realmShare, reinforce, recallGuard, launchAttack, type State } from '../src/sim';
+import { newGame, step, applyPeace, joinWar, refuseCall, TICKS_PER_MONTH, realmShare, reinforce, recallGuard, launchAttack, rivalsOf, type State } from '../src/sim';
 import { runAI } from '../src/ai';
 
 const world = buildWorld();
@@ -98,5 +98,36 @@ describe('reinforcement', () => {
     expect(reinforce(s, 'zhao', world.byId.get('xianyang')!, 1000).ok).toBe(false);
     expect(recallGuard(s, 'zhao', hd)).toBe(1000);
     expect(s.provs[hd].guard).toBe(0);
+  });
+});
+
+describe('contested wilderness', () => {
+  /** 找一块两国都相邻的无主之地 */
+  function contested() {
+    const s = newGame(world, 'zhao', 'normal', 777);
+    for (let p = 0; p < s.provs.length; p++) {
+      if (s.provs[p].owner !== null) continue;
+      const near = new Set(world.provs[p].neighbors.map((n) => s.provs[n].controller).filter((c): c is string => !!c));
+      const pair = [...near].filter((id) => !s.alliances.some(([a, b]) => near.has(a) && near.has(b) && (a === id || b === id)));
+      if (pair.length >= 2) return { s, p, a: pair[0], b: pair[1] };
+    }
+    throw new Error('no contested wilderness');
+  }
+
+  test('two armies on the same empty land fight, the larger one wins it', () => {
+    const { s, p, a, b } = contested();
+    s.nations[a].troops = 20000; s.nations[b].troops = 20000;
+    const big = launchAttack(s, world, a, p, 6000)!;
+    const small = launchAttack(s, world, b, p, 2000)!;
+    expect(rivalsOf(s, big)).toContain(small);
+    for (let t = 0; t < 900 && s.provs[p].controller === null; t++) { step(s, world); s.events.length = 0; }
+    expect(s.provs[p].controller).toBe(a);
+    // 交锋有伤亡：大军折损应多于单纯开荒
+    const alone = contested();
+    alone.s.nations[alone.a].troops = 20000;
+    const solo = launchAttack(alone.s, world, alone.a, alone.p, 6000)!;
+    let soloLeft = 0;
+    for (let t = 0; t < 900 && alone.s.provs[alone.p].controller === null; t++) { soloLeft = solo.troops; step(alone.s, world); alone.s.events.length = 0; }
+    expect(big.troops).toBeLessThan(soloLeft);
   });
 });

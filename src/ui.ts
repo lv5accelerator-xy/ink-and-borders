@@ -6,7 +6,7 @@ import {
   allianceAcceptance, allied, alliesOf, applyPeace, atWar, breakAlliance, build, buildCost, canAttack,
   claimPending, dateLabel, declareWar, defenseOf, fabricateClaim, hasClaim, joinWar, launchAttack, makeAlliance,
   monthlyIncome, nameOf, overextension, peaceAcceptable, peaceCost, provinceCost, realmShare, recruit, refuseCall,
-  retreat, sendGift, sideOf, troopCap, truceUntil, warScore, warsOf, reinforce, recallGuard, incomingAttacks,
+  retreat, sendGift, sideOf, troopCap, truceUntil, warScore, warsOf, reinforce, recallGuard, incomingAttacks, rivalsOf,
 } from './sim';
 import { formatTroops } from './render';
 import type { World } from './world';
@@ -36,6 +36,12 @@ function terrainName(rough: number) {
 }
 
 function chip(color: string) { return `<i class="chip" style="background:${color}"></i>`; }
+/** 国名：交战国红字、盟国蓝字 */
+function nm(s: State, id: string, full = false) {
+  const n = s.nations[id];
+  const cls = id !== s.player && atWar(s, s.player, id) ? 'foe' : id !== s.player && allied(s, s.player, id) ? 'ally' : '';
+  return cls ? `<span class="nm ${cls}">${full ? n.full : n.name}</span>` : full ? n.full : n.name;
+}
 
 export class UI {
   private hud: HTMLElement;
@@ -157,7 +163,10 @@ export class UI {
     set('v-send2', formatTroops(send));
     set('v-send3', formatTroops(send));
     set('v-ratio', `${Math.round(this.host.ratio * 100)}%`);
-    for (const a of s.attacks) if (a.by === s.player) set(`atk-${a.id}`, `${formatTroops(a.troops)} · ${Math.floor(a.progress * 100)}%`);
+    for (const a of s.attacks) if (a.by === s.player) {
+      const rv = rivalsOf(s, a);
+      set(`atk-${a.id}`, `${formatTroops(a.troops)} · ${Math.floor(a.progress * 100)}%${rv.length ? ` · 与${rv.map((o) => s.nations[o.by].name).join('、')}交锋` : ''}`);
+    }
     for (const a of this.threats(s)) set(`thr-${a.id}`, `${formatTroops(a.troops)} · ${Math.floor(a.progress * 100)}%`);
     const sel = this.host.selected;
     if (sel >= 0) { set('v-guard', formatTroops(s.provs[sel].guard)); set('v-def', `约 ${formatTroops(defenseOf(s, this.host.world, sel))}`); }
@@ -199,7 +208,7 @@ export class UI {
       const score = warScore(s, war, side);
       const lead = war[side][0] === s.player;
       return `<div class="war"><div class="row"><b>${esc(war.name)}</b><span class="score ${score > 0 ? 'up' : score < 0 ? 'down' : ''}">${score > 0 ? '+' : ''}${score}</span></div>
-        <div class="sides">${war[side].map((id) => chip(s.nations[id].color) + s.nations[id].name).join(' ')} <span class="vs">对</span> ${war[other].map((id) => chip(s.nations[id].color) + s.nations[id].name).join(' ')}</div>
+        <div class="sides">${war[side].map((id) => chip(s.nations[id].color) + nm(s, id)).join(' ')} <span class="vs">对</span> ${war[other].map((id) => chip(s.nations[id].color) + nm(s, id)).join(' ')}</div>
         ${lead ? `<button class="btn tiny" data-a="peace" data-id="${war.id}">议和</button>` : `<small class="muted">由${nameOf(s, war[side][0])}主持议和</small>`}</div>`;
     }).join('')}</div>` : '';
 
@@ -250,7 +259,7 @@ export class UI {
     if (mine) parts.push(`<button class="btn wide" data-a="retreat" data-id="${mine.id}">撤军</button>`);
     if (pr.controller === s.player) {
       const inc = incomingAttacks(s, p);
-      if (inc.length) parts.push(`<div class="alarm-box"><b>敌军来犯</b>${inc.map((a) => `<div class="row">${chip(s.nations[a.by].color)}${s.nations[a.by].name}<span class="mono" id="thr-${a.id}"></span></div>`).join('')}</div>`);
+      if (inc.length) parts.push(`<div class="alarm-box"><b>敌军来犯</b>${inc.map((a) => `<div class="row">${chip(s.nations[a.by].color)}${nm(s, a.by)}<span class="mono" id="thr-${a.id}"></span></div>`).join('')}</div>`);
       parts.push(`<button class="btn ${inc.length ? 'primary' : ''} wide" data-a="reinforce" data-id="${p}" title="把兵派到这座城驻守；驻军守城比分散在全国更顶用">增援 · 派兵 <span id="v-send3">${formatTroops(s.nations[s.player].troops * this.host.ratio)}</span></button>`);
       if (pr.guard > 0) parts.push(`<button class="btn wide" data-a="recall" data-id="${p}" title="${inc.length ? '受攻时撤出折损两成' : '全数撤回'}">撤回驻军</button>`);
     }
@@ -292,10 +301,10 @@ export class UI {
       else rows.push(btn('unally', '解除盟约'));
     }
     rows.push(btn('gift', `赠礼 · ${COST.gift} 金`, s.nations[me].gold < COST.gift));
-    return `<h3>${chip(n.color)}${n.full}</h3>
+    return `<h3>${chip(n.color)}${nm(s, id, true)}</h3>
       <div class="ptags">${status}${coal}${claimed ? '<span class="tag good">已宣称此城</span>' : pending ? '<span class="tag">宣称筹备中</span>' : ''}</div>
       <dl class="facts"><dt>对你好感</dt><dd class="${op < 0 ? 'down' : 'up'}">${op > 0 ? '+' : ''}${op}</dd><dt>兵力</dt><dd>约 ${formatTroops(n.troops)}</dd>
-      <dt>疆域</dt><dd>${(realmShare(s, w, id) * 100).toFixed(1)}%</dd><dt>盟友</dt><dd>${alliesOf(s, id).map((a) => s.nations[a].name).join('、') || '无'}</dd></dl>
+      <dt>疆域</dt><dd>${(realmShare(s, w, id) * 100).toFixed(1)}%</dd><dt>盟友</dt><dd>${alliesOf(s, id).map((a) => nm(s, a)).join('、') || '无'}</dd></dl>
       <div class="build">${rows.join('')}</div>`;
   }
 
@@ -394,7 +403,7 @@ export class UI {
       case 'coalition': {
         const t = s.nations[e.target];
         const isMe = e.target === s.player;
-        body = `<h2>合纵${isMe ? '抗你' : `抗${t.name}`}</h2><p>${e.members.map((m) => chip(s.nations[m].color) + s.nations[m].name).join('、')}${isMe ? '畏你扩张太快，结成合纵。恶名过 70 时合纵之师会来伐；恶名降到 30 以下合纵自散。' : `结成合纵，共抗${t.full}。`}</p>`;
+        body = `<h2>合纵${isMe ? '抗你' : `抗${t.name}`}</h2><p>${e.members.map((m) => chip(s.nations[m].color) + nm(s, m)).join('、')}${isMe ? '畏你扩张太快，结成合纵。恶名过 70 时合纵之师会来伐；恶名降到 30 以下合纵自散。' : `结成合纵，共抗${t.full}。`}</p>`;
         actions = `<button class="btn primary" data-a="ev-ok">知道了</button>`; break;
       }
     }
@@ -432,7 +441,7 @@ export class UI {
     this.modal.className = 'show';
     this.modal.innerHTML = `<div class="dialog end ${s.ended!.win ? 'win' : 'lose'}"><h2>${s.ended!.win ? '天下一统' : '霸业未竟'}</h2>
       <p>${esc(s.ended!.text)}</p><p class="muted">${dateLabel(Math.min(s.month, TOTAL_MONTHS - 1))}</p>
-      <ol class="rank">${rank.map((id) => `<li>${chip(s.nations[id].color)}${s.nations[id].full}<b>${s.nations[id].alive ? (realmShare(s, w, id) * 100).toFixed(1) + '%' : '已亡'}</b></li>`).join('')}</ol>
+      <ol class="rank">${rank.map((id) => `<li>${chip(s.nations[id].color)}${nm(s, id, true)}<b>${s.nations[id].alive ? (realmShare(s, w, id) * 100).toFixed(1) + '%' : '已亡'}</b></li>`).join('')}</ol>
       <div class="actions"><button class="btn" data-a="end-stay">看看地图</button><button class="btn primary" data-a="quit">再来一局</button></div></div>`;
   }
 

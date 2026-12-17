@@ -33,7 +33,7 @@ export interface Prov {
   guard: number;    // 控制者派驻的守军（增援），不计入机动兵力
 }
 
-export interface Attack { id: number; by: string; target: number; troops: number; progress: number; }
+export interface Attack { id: number; by: string; target: number; troops: number; progress: number; met?: string[]; }
 export interface War { id: number; name: string; att: string[]; def: string[]; start: number; }
 export interface Claim { by: string; prov: number; ready: number; }
 export interface Truce { a: string; b: string; until: number; }
@@ -375,7 +375,32 @@ function setController(s: State, world: World, p: number, by: string) {
   if (prev && s.nations[prev] && !s.provs.some((x) => x.controller === prev)) checkCollapse(s, world, prev);
 }
 
+/** 同一城邑上与 a 交锋的他国军队：空地上谁都要争，有主之地只有彼此交战的才会打起来；盟友不相攻。 */
+export function rivalsOf(s: State, a: Attack): Attack[] {
+  const unowned = s.provs[a.target].owner === null;
+  return s.attacks.filter((o) => o !== a && o.target === a.target && o.by !== a.by && !allied(s, a.by, o.by)
+    && (unowned || atWar(s, a.by, o.by)));
+}
+
+/** 两军相遇时每刻折损对方兵力的比例 */
+export const CLASH_RATE = 0.004;
+
 function stepAttacks(s: State, world: World) {
+  // 先按本刻开始时的兵力结算争地交锋，双方同时折损
+  const opp = new Map<Attack, number>();
+  for (const a of s.attacks) {
+    const rv = rivalsOf(s, a);
+    if (!rv.length) continue;
+    opp.set(a, rv.reduce((t, o) => t + Math.max(0, o.troops), 0));
+    a.met ??= [];
+    for (const o of rv) {
+      if (a.met.includes(o.by)) continue;
+      a.met.push(o.by);
+      if (a.by === s.player) log(s, `我军与${nameOf(s, o.by)}军在${provName(world, a.target)}遭遇，两军交锋。`, 'war');
+      if (s.provs[a.target].owner === null && !atWar(s, a.by, o.by)) addOpinion(s, a.by, o.by, -8);
+    }
+  }
+  for (const [a, o] of opp) a.troops = Math.max(0, a.troops - CLASH_RATE * o);
   for (const a of [...s.attacks]) {
     const pr = s.provs[a.target];
     const att = s.nations[a.by];
@@ -384,11 +409,16 @@ function stepAttacks(s: State, world: World) {
     if (!ok.ok) { endAttack(s, a, pr.controller === a.by ? 1 : 0.7); continue; }
     const def = Math.max(30, defenseOf(s, world, a.target));
     const r = a.troops / def;
-    const pr8 = (0.0055 * Math.pow(Math.min(r, 3), 0.8)) / terrainMul(world, a.target);
+    const pr8 = (0.0055 * Math.pow(Math.max(0, Math.min(r, 3)), 0.8)) / terrainMul(world, a.target);
     // 兵力远逊守军时，攻势被逐步压回
-    a.progress = r >= 0.5 ? a.progress + pr8 : Math.max(0, a.progress - pr8 * (0.5 - r) * 4);
+    const o = opp.get(a);
+    if (o !== undefined) {
+      // 争地：兵多者推进，兵少者被挤退
+      const share = a.troops / Math.max(1, a.troops + o);
+      a.progress = Math.max(0, a.progress + pr8 * (share - 0.35) / 0.65 * (r >= 0.5 ? 1 : 0.5));
+    } else a.progress = r >= 0.5 ? a.progress + pr8 : Math.max(0, a.progress - pr8 * (0.5 - r) * 4);
     // 攻方每推进 1 单位，折损守备力量的一半
-    a.troops -= 0.5 * def * pr8;
+    a.troops = Math.max(0, a.troops - 0.5 * def * pr8);
     if (pr.controller) {
       const d = s.nations[pr.controller];
       const cells = Math.max(1, controlledCells(s, world, d.id));
@@ -402,7 +432,7 @@ function stepAttacks(s: State, world: World) {
     }
     if (a.troops <= 1) {
       s.attacks = s.attacks.filter((x) => x !== a);
-      if (a.by === s.player) log(s, `进攻${provName(world, a.target)}的军队兵尽而退。`, 'bad');
+      if (a.by === s.player) log(s, `进攻${provName(world, a.target)}的军队${opp.has(a) ? '在争夺中' : ''}兵尽而退。`, 'bad');
       continue;
     }
     if (a.progress >= 1) {
@@ -411,7 +441,10 @@ function stepAttacks(s: State, world: World) {
       att.troops += Math.floor(a.troops);
       // 同一省份上的其他进攻
       for (const o of s.attacks.filter((x) => x.target === a.target)) {
-        if (o.by === a.by || !canAttack(s, world, o.by, a.target).ok) endAttack(s, o, 0.9);
+        if (o.by === a.by || !canAttack(s, world, o.by, a.target).ok) {
+          if (o.by === s.player) log(s, `${provName(world, a.target)}已被${nameOf(s, a.by)}抢先拿下，我军撤回。`, 'bad');
+          endAttack(s, o, 0.9);
+        }
         else o.progress = Math.min(o.progress, 0.2);
       }
     }

@@ -1,6 +1,6 @@
 // 画面：地形底图 + 按格子着色的疆域层 + 河流、城邑、国名与进攻箭头。
 import { BATTLES } from './scenario';
-import { type State, warsOf } from './sim';
+import { type State, allied, atWar, rivalsOf, warsOf } from './sim';
 import { type World, fillOrder } from './world';
 
 export const S = 3; // 每格像素（疆域层）
@@ -260,8 +260,12 @@ export class Renderer {
       const size = screen / this.cam.zoom;
       ctx.font = `700 ${size}px "STKaiti","KaiTi","Kaiti SC","Noto Serif SC","Songti SC",serif`;
       ctx.lineWidth = size * 0.06;
-      ctx.strokeStyle = 'rgba(30,22,14,0.45)';
-      ctx.fillStyle = 'rgba(255,248,232,0.72)';
+      // 交战国红字、盟国蓝字，其余米白
+      const foe = l.id !== s.player && atWar(s, s.player, l.id);
+      const ally = l.id !== s.player && allied(s, s.player, l.id);
+      ctx.strokeStyle = foe || ally ? 'rgba(255,246,228,0.8)' : 'rgba(30,22,14,0.45)';
+      ctx.lineWidth = size * (foe || ally ? 0.09 : 0.06);
+      ctx.fillStyle = foe ? 'rgba(190,28,28,0.92)' : ally ? 'rgba(30,86,190,0.92)' : 'rgba(255,248,232,0.72)';
       ctx.strokeText(n.name, l.x * S, l.y * S);
       ctx.fillText(n.name, l.x * S, l.y * S);
     }
@@ -361,6 +365,22 @@ export class Renderer {
         ctx.lineWidth = fs * 0.3; ctx.strokeStyle = 'rgba(20,14,8,0.85)'; ctx.fillStyle = '#fff';
         ctx.strokeText(t, mx, my); ctx.fillText(t, mx, my);
       }
+    }
+    // 争地交锋处画一对交叉的刀
+    const done = new Set<number>();
+    for (const a of s.attacks) {
+      if (done.has(a.target) || !rivalsOf(s, a).length) continue;
+      done.add(a.target);
+      const tg = this.world.provs[a.target];
+      const fs = Math.max(6, 16 / z);
+      ctx.font = `700 ${fs}px "PingFang SC","Microsoft YaHei",sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const pulse = 0.6 + 0.4 * Math.sin(now / 180);
+      ctx.globalAlpha = pulse;
+      ctx.lineWidth = fs * 0.25; ctx.strokeStyle = 'rgba(20,14,8,0.9)'; ctx.fillStyle = '#ffd36b';
+      const x = (tg.seedX + 0.5) * S, y = (tg.seedY + 0.5) * S - fs * 0.9;
+      ctx.strokeText('⚔', x, y); ctx.fillText('⚔', x, y);
+      ctx.globalAlpha = 1;
     }
     void warsOf;
   }
