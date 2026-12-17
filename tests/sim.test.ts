@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { buildWorld } from '../src/world';
-import { newGame, step, applyPeace, joinWar, refuseCall, TICKS_PER_MONTH, realmShare, type State } from '../src/sim';
+import { newGame, step, applyPeace, joinWar, refuseCall, TICKS_PER_MONTH, realmShare, reinforce, recallGuard, launchAttack, type State } from '../src/sim';
 import { runAI } from '../src/ai';
 
 const world = buildWorld();
@@ -55,5 +55,48 @@ describe('simulation', () => {
     console.log(s.log.filter((l) => l.kind === 'peace' || l.kind === 'war').slice(-25).map((l) => l.text).join('\n'));
     // 39 年里必须发生过战争与议和
     expect(s.log.some((l) => l.kind === 'peace')).toBe(true);
+  });
+});
+
+describe('reinforcement', () => {
+  /** 赵国长平受秦军进攻：只看攻防，不跑电脑决策。 */
+  function siege(guardShare: number) {
+    const s = newGame(world, 'zhao', 'normal', 777);
+    const cp = world.byId.get('changping')!;
+    const zhao = s.nations.zhao, qin = s.nations.qin;
+    zhao.troops = 20000; qin.troops = 40000;
+    if (guardShare > 0) {
+      const r = reinforce(s, 'zhao', cp, zhao.troops * guardShare);
+      expect(r.ok).toBe(true);
+    }
+    launchAttack(s, world, 'qin', cp, 12000);
+    let taken = -1;
+    for (let t = 0; t < 600 && taken < 0; t++) {
+      step(s, world);
+      s.events.length = 0;
+      if (s.provs[cp].controller === 'qin') taken = t;
+      if (!s.attacks.some((a) => a.by === 'qin' && a.target === cp)) break;
+    }
+    return { s, cp, taken };
+  }
+
+  test('an undefended town falls, a reinforced one holds', () => {
+    expect(siege(0).taken).toBeGreaterThanOrEqual(0);
+    const held = siege(0.6);
+    expect(held.taken).toBe(-1);
+    expect(held.s.provs[held.cp].controller).toBe('zhao');
+  });
+
+  test('reinforcing moves troops, recalling brings them back', () => {
+    const s = newGame(world, 'zhao', 'normal', 777);
+    const hd = world.byId.get('handan')!;
+    const before = s.nations.zhao.troops;
+    const r = reinforce(s, 'zhao', hd, 1000);
+    expect(r.ok).toBe(true);
+    expect(s.provs[hd].guard).toBe(1000);
+    expect(s.nations.zhao.troops).toBe(before - 1000);
+    expect(reinforce(s, 'zhao', world.byId.get('xianyang')!, 1000).ok).toBe(false);
+    expect(recallGuard(s, 'zhao', hd)).toBe(1000);
+    expect(s.provs[hd].guard).toBe(0);
   });
 });

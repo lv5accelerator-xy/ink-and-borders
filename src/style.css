@@ -59,10 +59,22 @@ button { font: inherit; color: inherit; }
 .speed button.on { background: var(--ink); color: var(--paper); }
 
 /* 侧栏 */
-aside { position: absolute; top: 64px; max-height: calc(100% - 76px); overflow-y: auto; width: 280px; display: flex; flex-direction: column; gap: 8px; }
-aside.left { left: 8px; }
-aside.right { right: 8px; width: 300px; background: var(--panel); border-radius: 10px; padding: 12px; box-shadow: var(--shadow); }
-aside.right.closed { display: none; }
+aside { position: absolute; top: 64px; max-height: calc(100% - 76px); overflow-y: auto; width: 248px; display: flex; flex-direction: column; gap: 6px; scrollbar-width: thin; }
+aside.left { left: 8px; pointer-events: none !important; }
+aside.left > * { pointer-events: auto; }
+.log ul { max-height: 120px; overflow-y: auto; }
+aside.right { right: 8px; width: 268px; background: var(--panel); border-radius: 10px; padding: 10px 12px; box-shadow: var(--shadow); }
+.fold { align-self: flex-start; border: 0; background: rgba(31,26,20,0.72); color: var(--paper); border-radius: 6px; padding: 2px 10px; font-size: 12px; cursor: pointer; }
+.tab { position: absolute; top: 64px; border: 0; background: rgba(31,26,20,0.8); color: var(--paper); padding: 6px 10px; font: 600 13px var(--serif); cursor: pointer; box-shadow: var(--shadow); }
+.tab.left { left: 0; border-radius: 0 8px 8px 0; }
+.tab.right { right: 0; border-radius: 8px 0 0 8px; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab.alarm, .card.alarm h3 { animation: pulse 1.2s ease-in-out infinite alternate; }
+.tab.alarm { background: var(--bad); }
+.card.alarm { border: 2px solid var(--bad); }
+.card.alarm h3 { color: var(--bad); }
+.alarm-box { margin: 6px 0; padding: 6px 8px; border-radius: 6px; background: #f2d0c9; color: #7b211b; font-size: 13px; }
+@keyframes pulse { from { opacity: 1; } to { opacity: 0.6; } }
+@media (prefers-reduced-motion: reduce) { .tab.alarm, .card.alarm h3 { animation: none; } }
 .card { background: var(--panel); border-radius: 10px; padding: 10px 12px; box-shadow: var(--shadow); }
 .card h3, aside h3 { margin: 10px 0 6px; font: 700 15px var(--serif); }
 .card h3:first-child { margin-top: 0; }
@@ -149,6 +161,7 @@ aside.right.closed { display: none; }
   .stat.troops { min-width: 0; }
   .date { margin-left: 0; font-size: 13px; }
   aside.left { top: auto; bottom: 8px; width: auto; right: 8px; max-height: 30%; }
+  .tab { top: auto; bottom: 8px; }
   aside.left .log, aside.left .war .sides { display: none; }
   aside.right { top: auto; bottom: 8px; left: 8px; right: 8px; width: auto; max-height: 55%; z-index: 2; }
   .hint { display: none; }

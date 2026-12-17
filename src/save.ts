@@ -21,6 +21,7 @@ export function loadGame(): State | null {
     if (!raw) return null;
     const data = JSON.parse(raw) as { state?: State };
     if (!data.state || data.state.version !== SAVE_VERSION) return null;
+    for (const p of data.state.provs) p.guard ??= 0; // v0.1.0 存档没有驻军字段
     return data.state;
   } catch {
     return null;

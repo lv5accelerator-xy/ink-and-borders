@@ -6,7 +6,7 @@ import {
   allianceAcceptance, allied, alliesOf, applyPeace, atWar, breakAlliance, build, buildCost, canAttack,
   claimPending, dateLabel, declareWar, defenseOf, fabricateClaim, hasClaim, joinWar, launchAttack, makeAlliance,
   monthlyIncome, nameOf, overextension, peaceAcceptable, peaceCost, provinceCost, realmShare, recruit, refuseCall,
-  retreat, sendGift, sideOf, troopCap, truceUntil, warScore, warsOf,
+  retreat, sendGift, sideOf, troopCap, truceUntil, warScore, warsOf, reinforce, recallGuard, incomingAttacks,
 } from './sim';
 import { formatTroops } from './render';
 import type { World } from './world';
@@ -49,6 +49,7 @@ export class UI {
   private menuDiff: Difficulty = 'normal';
   private menuPick = 'qin';
   private panelOpen = true;
+  private leftOpen = true;
   private resumeSpeed = 0;
 
   constructor(private host: UIHost) {
@@ -105,6 +106,8 @@ export class UI {
   private howto() {
     return `<ul>
       <li><b>开疆：</b>点选与你接壤的城邑，按「进攻」或在地图上<b>右键</b>（手机点「进攻」）出兵。滑杆决定每次投入多少兵力。无主的蛮荒之地随时可以开拓。</li>
+      <li><b>防守：</b>敌军攻打你的城邑时，左栏会出现「告急」。点「增援」或<b>右键自己的城邑</b>，按出兵比例派兵驻守；驻军守城比分散在全国更顶用，兵力远胜来敌时还能把攻势压回去。驻军可随时撤回。</li>
+      <li><b>界面：</b>左右两栏都能收起（◀ / ▶），把地图让出来。</li>
       <li><b>兵与钱：</b>兵力自动回复，上限取决于疆域与城池；钱每月结算，可建城、关隘、市集，也可募兵。养兵越多，开支越大。</li>
       <li><b>宣战：</b>先对邻国城邑「宣称」（${COST.claim} 金，${CLAIM_MONTHS} 个月），再宣战；师出无名会让国内不稳、诸侯侧目。</li>
       <li><b>和谈：</b>占领敌城会累积战争分数，用分数换割地或赔款；不必灭国。</li>
@@ -132,7 +135,8 @@ export class UI {
     const me = s.nations[s.player];
     const sel = this.host.selected;
     const sig = [sel, s.mapVersion, s.month, s.events.length, s.attacks.filter((a) => a.by === s.player).length, s.wars.length,
-      s.claims.length, s.alliances.length, Math.floor(me.gold / 5), this.host.speed, this.peaceWar, this.panelOpen, s.ended ? 1 : 0].join('|');
+      s.claims.length, s.alliances.length, Math.floor(me.gold / 5), this.host.speed, this.peaceWar, this.panelOpen, this.leftOpen, s.ended ? 1 : 0,
+      this.threats(s).map((a) => a.id).join(','), sel >= 0 ? Math.round(s.provs[sel].guard / 100) : 0].join('|');
     if (sig !== this.sig) { this.sig = sig; this.render(s); }
     this.live();
     if (s.events.length && s.events[0].id !== this.eventShown && !this.peaceWar) this.showEvent(s, s.events[0]);
@@ -151,8 +155,12 @@ export class UI {
     const send = Math.floor(me.troops * this.host.ratio);
     set('v-send', formatTroops(send));
     set('v-send2', formatTroops(send));
+    set('v-send3', formatTroops(send));
     set('v-ratio', `${Math.round(this.host.ratio * 100)}%`);
     for (const a of s.attacks) if (a.by === s.player) set(`atk-${a.id}`, `${formatTroops(a.troops)} · ${Math.floor(a.progress * 100)}%`);
+    for (const a of this.threats(s)) set(`thr-${a.id}`, `${formatTroops(a.troops)} · ${Math.floor(a.progress * 100)}%`);
+    const sel = this.host.selected;
+    if (sel >= 0) { set('v-guard', formatTroops(s.provs[sel].guard)); set('v-def', `约 ${formatTroops(defenseOf(s, this.host.world, sel))}`); }
   }
 
   private render(s: State) {
@@ -195,12 +203,21 @@ export class UI {
         ${lead ? `<button class="btn tiny" data-a="peace" data-id="${war.id}">议和</button>` : `<small class="muted">由${nameOf(s, war[side][0])}主持议和</small>`}</div>`;
     }).join('')}</div>` : '';
 
+    const threats = this.threats(s);
+    const threatHtml = threats.length ? `<div class="card alarm"><h3>告急 · 敌军来犯</h3>${threats.map((a) => `<div class="row">
+      <button class="link" data-a="goto" data-id="${a.target}">${esc(w.provs[a.target].name)}</button>${chip(s.nations[a.by].color)}<span class="mono" id="thr-${a.id}"></span>
+      <button class="btn tiny primary" data-a="reinforce" data-id="${a.target}" title="按出兵比例派兵驻守此城">增援</button></div>`).join('')}
+      <small class="muted">增援的兵会留下驻守；右键自己的城邑也能增援。</small></div>` : '';
+
     const recent = s.log.slice(-6).reverse().map((l) => `<li class="k-${l.kind}"><span>${dateLabel(l.month).replace(/年.*/, '年')}</span>${esc(l.text)}</li>`).join('');
 
     this.hud.innerHTML = `${top}
-      <aside class="left">${army}${attacks}${warsHtml}<div class="card log"><h3>纪事</h3><ul>${recent}</ul></div></aside>
-      <aside class="right ${this.panelOpen && this.host.selected >= 0 ? '' : 'closed'}">${this.host.selected >= 0 ? this.provPanel(s, this.host.selected) : ''}</aside>
-      ${this.host.selected < 0 ? '<div class="hint">点选城邑查看详情；右键邻近城邑即可出兵</div>' : ''}`;
+      ${this.leftOpen
+        ? `<aside class="left"><button class="fold" data-a="fold-left" title="收起左栏">◀ 收起</button>${threatHtml}${army}${attacks}${warsHtml}<div class="card log"><h3>纪事</h3><ul>${recent}</ul></div></aside>`
+        : `<button class="tab left ${threats.length ? 'alarm' : ''}" data-a="fold-left" title="展开左栏">${threats.length ? `告急 ${threats.length}` : '军务'} ▶</button>`}
+      ${this.host.selected >= 0 && this.panelOpen ? `<aside class="right">${this.provPanel(s, this.host.selected)}</aside>` : ''}
+      ${this.host.selected >= 0 && !this.panelOpen ? `<button class="tab right" data-a="fold-right" title="展开城邑面板">◀ ${esc(w.provs[this.host.selected].name)}</button>` : ''}
+      ${this.host.selected < 0 ? '<div class="hint">点选城邑查看详情；右键邻近城邑出兵，右键自己的城邑增援</div>' : ''}`;
     if (this.peaceWar !== null) this.renderPeace(s);
   }
 
@@ -214,13 +231,14 @@ export class UI {
     const occupied = pr.owner && pr.controller !== pr.owner;
     const parts: string[] = [];
     parts.push(`<div class="phead">${owner ? chip(owner.color) : chip('#8b7d68')}<h2>${esc(g.name)}</h2>
-      <button class="btn ghost tiny close" data-a="close">✕</button></div>
+      <button class="btn ghost tiny close" data-a="fold-right" title="收起面板，保持选中">▶</button><button class="btn ghost tiny close" data-a="close" title="取消选择">✕</button></div>
       <div class="ptags"><span>${owner ? owner.full : '蛮荒之地'}${owner && owner.capital === p ? ' · 都城' : ''}</span>
       ${occupied ? `<span class="tag bad">为${ctrl ? ctrl.full : '?'}所占</span>` : ''}
       ${pr.owner && !pr.core ? '<span class="tag">新附</span>' : ''}</div>`);
     const blds = (['city', 'fort', 'market'] as Building[]).filter((b) => pr[b]).map((b) => ({ city: '城池', fort: '关隘', market: '市集' })[b]);
     parts.push(`<dl class="facts"><dt>发展</dt><dd>${pr.dev}</dd><dt>地形</dt><dd>${terrainName(g.rough)}</dd>
-      <dt>守备</dt><dd>约 ${formatTroops(defenseOf(s, w, p))}</dd><dt>建筑</dt><dd>${blds.join('、') || '无'}</dd></dl>`);
+      <dt>守备</dt><dd id="v-def">约 ${formatTroops(defenseOf(s, w, p))}</dd><dt>建筑</dt><dd>${blds.join('、') || '无'}</dd>
+      ${pr.guard > 0 || pr.controller === s.player ? `<dt>驻军</dt><dd id="v-guard">${formatTroops(pr.guard)}</dd>` : ''}</dl>`);
     const battle = BATTLES[g.id];
     if (battle) parts.push(`<blockquote class="battle">⚔ ${esc(battle)}</blockquote>`);
 
@@ -230,6 +248,12 @@ export class UI {
     if (ca.ok) parts.push(`<button class="btn primary wide" data-a="attack" data-id="${p}">进攻 · 出兵 <span id="v-send2">${formatTroops(s.nations[s.player].troops * this.host.ratio)}</span></button>`);
     else if (!isMine || occupied) parts.push(`<p class="muted small">无法进攻：${ca.why}</p>`);
     if (mine) parts.push(`<button class="btn wide" data-a="retreat" data-id="${mine.id}">撤军</button>`);
+    if (pr.controller === s.player) {
+      const inc = incomingAttacks(s, p);
+      if (inc.length) parts.push(`<div class="alarm-box"><b>敌军来犯</b>${inc.map((a) => `<div class="row">${chip(s.nations[a.by].color)}${s.nations[a.by].name}<span class="mono" id="thr-${a.id}"></span></div>`).join('')}</div>`);
+      parts.push(`<button class="btn ${inc.length ? 'primary' : ''} wide" data-a="reinforce" data-id="${p}" title="把兵派到这座城驻守；驻军守城比分散在全国更顶用">增援 · 派兵 <span id="v-send3">${formatTroops(s.nations[s.player].troops * this.host.ratio)}</span></button>`);
+      if (pr.guard > 0) parts.push(`<button class="btn wide" data-a="recall" data-id="${p}" title="${inc.length ? '受攻时撤出折损两成' : '全数撤回'}">撤回驻军</button>`);
+    }
 
     // 建设
     if (isMine && pr.controller === s.player) {
@@ -454,6 +478,10 @@ export class UI {
       case 'recruit': { const r = recruit(s, w, me); this.toast(r.ok ? `募得 ${formatTroops(r.added!)} 兵。` : r.why!, r.ok ? 'ok' : 'bad'); break; }
       case 'attack': this.attack(Number(id)); break;
       case 'retreat': retreat(s, Number(id)); s.mapVersion++; break;
+      case 'reinforce': this.reinforce(Number(id)); break;
+      case 'recall': { const n = recallGuard(s, me, Number(id)); this.toast(`撤回 ${formatTroops(n)} 兵。`); this.sig = ''; break; }
+      case 'fold-left': this.leftOpen = !this.leftOpen; this.storeLayout(); break;
+      case 'fold-right': this.panelOpen = !this.panelOpen; this.storeLayout(); break;
       case 'build': { const r = build(s, me, this.host.selected, id as Building); this.toast(r.ok ? '营建完成。' : r.why!, r.ok ? 'ok' : 'bad'); break; }
       case 'claim': { const r = fabricateClaim(s, w, me, Number(id)); this.toast(r.ok ? `宣称筹备中，${CLAIM_MONTHS} 个月后可用。` : r.why!, r.ok ? 'ok' : 'bad'); this.sig = ''; break; }
       case 'war': this.confirmWar(s, id); break;
@@ -503,6 +531,36 @@ export class UI {
     const a = launchAttack(s, this.host.world, s.player, p, troops);
     if (!a) this.toast('兵力不足，至少要 50 人。', 'bad');
     this.sig = '';
+  }
+
+  /** 右键或 Shift+点击：自己的城邑增援，别处进攻。 */
+  order(p: number) {
+    const s = this.host.state();
+    if (!s) return;
+    if (s.provs[p].controller === s.player) this.reinforce(p); else this.attack(p);
+  }
+
+  /** 我方被攻打的城邑。 */
+  threats(s: State) { return s.attacks.filter((a) => a.by !== s.player && s.provs[a.target].controller === s.player); }
+
+  reinforce(p: number) {
+    const s = this.host.state();
+    if (!s || s.ended) return;
+    const r = reinforce(s, s.player, p, Math.floor(s.nations[s.player].troops * this.host.ratio));
+    this.toast(r.ok ? `${this.host.world.provs[p].name}增援 ${formatTroops(r.sent!)} 兵。` : r.why!, r.ok ? 'ok' : 'bad');
+    this.sig = '';
+  }
+
+  private storeLayout() {
+    try { localStorage.setItem('ink-and-borders:layout:v1', JSON.stringify({ left: this.leftOpen, right: this.panelOpen })); } catch { /* 忽略 */ }
+  }
+
+  loadLayout() {
+    try {
+      const v = JSON.parse(localStorage.getItem('ink-and-borders:layout:v1') ?? '{}') as { left?: boolean; right?: boolean };
+      if (typeof v.left === 'boolean') this.leftOpen = v.left;
+      if (typeof v.right === 'boolean') this.panelOpen = v.right;
+    } catch { /* 忽略 */ }
   }
 
   togglePanel(open: boolean) { this.panelOpen = open; }

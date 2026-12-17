@@ -3,7 +3,7 @@ import {
   type State, type War, type Building, COST, alliesOf, allied, allianceAcceptance, applyPeace, atWar, build,
   buildCost, canAttack, declareWar, defenseOf, enemiesOf, fabricateClaim, hasClaim, claimPending, launchAttack,
   makeAlliance, neighbors, ownedDev, peaceAcceptable, peaceCost, provinceCost, rand, sideOf, troopCap,
-  truceUntil, warScore, warsOf, monthlyIncome, recruit,
+  truceUntil, warScore, warsOf, monthlyIncome, recruit, reinforce, recallGuard, incomingAttacks,
 } from './sim';
 import type { World } from './world';
 
@@ -14,13 +14,32 @@ export function runAI(s: State, world: World, phase: 'tick' | 'month') {
     const n = s.nations[id];
     if (!n.alive || id === s.player) return;
     if (phase === 'tick') {
-      if ((s.tick + idx) % 10 === 0) tactics(s, world, id);
+      if ((s.tick + idx) % 10 === 0) { defend(s, world, id); tactics(s, world, id); }
     } else {
+      for (let p = 0; p < s.provs.length; p++) if (s.provs[p].controller === id && s.provs[p].guard > 0 && !incomingAttacks(s, p).length) recallGuard(s, id, p);
       economy(s, world, id);
       diplomacy(s, world, id);
       peace(s, world, id);
     }
   });
+}
+
+const DEFEND: Record<string, number> = { exp: 0.5, opp: 0.65, cau: 0.85 };
+
+/** 自家城邑受到威胁时派兵增援。 */
+function defend(s: State, world: World, id: string) {
+  const n = s.nations[id];
+  const cap = troopCap(s, world, id);
+  if (n.troops < cap * 0.1) return;
+  const chance = DEFEND[n.ai] * (s.difficulty === 'easy' ? 0.6 : s.difficulty === 'hard' ? 1.15 : 1);
+  for (const a of s.attacks) {
+    if (s.provs[a.target].controller !== id || a.by === id) continue;
+    const def = defenseOf(s, world, a.target);
+    if (a.troops < def * 0.6 || a.progress < 0.15) continue;
+    if (rand(s) > chance) continue;
+    reinforce(s, id, a.target, Math.min(n.troops * 0.45, a.troops * 0.7));
+    if (n.troops < cap * 0.1) return;
+  }
 }
 
 /** 一方（含盟友）可动用的兵力。 */

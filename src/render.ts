@@ -291,6 +291,18 @@ export class Renderer {
         ctx.strokeStyle = '#ffd76a'; ctx.lineWidth = r * 0.5;
         ctx.strokeRect(x - r * 2.2, y - r * 2.2, r * 4.4, r * 4.4);
       }
+      if (p.guard >= 50 && p.controller) {
+        // 驻军：城下一枚小盾牌标出人数
+        const t = '盾' + formatTroops(p.guard);
+        const gy = y + fs * 1.15;
+        ctx.textAlign = 'center';
+        ctx.lineWidth = fs * 0.3;
+        ctx.strokeStyle = 'rgba(20,14,8,0.85)';
+        ctx.fillStyle = s.nations[p.controller].id === s.player ? '#ffe9a8' : '#f3d6cf';
+        ctx.strokeText(t, x, gy);
+        ctx.fillText(t, x, gy);
+        ctx.textAlign = 'left';
+      }
       if (!show(p.dev, isCap) && !g.wild) return;
       if (g.wild && z < 1.6) return;
       const label = (BATTLES[g.id] ? '⚔' : '') + g.name;

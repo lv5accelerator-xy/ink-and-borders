@@ -30,6 +30,7 @@ export interface Prov {
   dev: number;
   city: boolean; fort: boolean; market: boolean;
   garrison: number; // 蛮荒之地的守军
+  guard: number;    // 控制者派驻的守军（增援），不计入机动兵力
 }
 
 export interface Attack { id: number; by: string; target: number; troops: number; progress: number; }
@@ -110,7 +111,7 @@ export function newGame(world: World, player: string, difficulty: Difficulty, se
   const provs: Prov[] = SEEDS.map((row) => ({
     owner: row[4], controller: row[4], core: row[4] !== null, ownedSince: -CORE_MONTHS,
     dev: row[5], city: false, fort: false, market: false,
-    garrison: row[4] === null ? 0 : 0,
+    garrison: 0, guard: 0,
   }));
   for (const n of Object.values(nations)) {
     provs[n.capital].city = true;
@@ -167,7 +168,7 @@ export function monthlyIncome(s: State, id: string) {
     g += p.dev * (p.core ? 0.6 : 0.3) + (p.market ? 1 + p.dev * 0.3 : 0) + (p.city ? 0.5 : 0);
   }
   g *= econMult(s, id) * aiBonus(s, id);
-  const upkeep = s.nations[id].troops * 0.003;
+  const upkeep = (s.nations[id].troops + guardTotal(s, id)) * 0.003;
   return g - upkeep;
 }
 
@@ -271,7 +272,52 @@ export function defenseOf(s: State, world: World, p: number): number {
   const d = s.nations[pr.controller];
   const cells = Math.max(1, controlledCells(s, world, d.id));
   const share = (d.troops / cells) * world.provs[p].cells.length;
-  return (share * 1.4 + pr.dev * 30) * tm;
+  return (share * 1.4 + pr.guard * GUARD_MULT + pr.dev * 30) * tm;
+}
+
+/** 驻军守城的效率：同样的兵，驻守比分散在全国更顶用。 */
+export const GUARD_MULT = 1.8;
+
+/** 一国派驻在各城的守军总数。 */
+export function guardTotal(s: State, id: string) {
+  let g = 0;
+  for (const p of s.provs) if (p.controller === id) g += p.guard;
+  return g;
+}
+
+/** 正在攻打某省的敌军。 */
+export function incomingAttacks(s: State, p: number) {
+  const ctrl = s.provs[p].controller;
+  return s.attacks.filter((a) => a.target === p && a.by !== ctrl);
+}
+
+/** 派兵增援自己控制的城邑：兵力从机动兵力转为该城守军。 */
+export function reinforce(s: State, by: string, p: number, troops: number): { ok: boolean; why?: string; sent?: number } {
+  const pr = s.provs[p];
+  if (pr.controller !== by) return { ok: false, why: '只能增援自己控制的城邑' };
+  const n = s.nations[by];
+  troops = Math.floor(Math.min(troops, n.troops));
+  if (troops < 50) return { ok: false, why: '兵力不足' };
+  n.troops -= troops;
+  pr.guard += troops;
+  return { ok: true, sent: troops };
+}
+
+/** 撤回某城守军；正受攻打时撤出会有折损。 */
+export function recallGuard(s: State, by: string, p: number): number {
+  const pr = s.provs[p];
+  if (pr.controller !== by || pr.guard <= 0) return 0;
+  const back = Math.floor(pr.guard * (incomingAttacks(s, p).length ? 0.8 : 1));
+  s.nations[by].troops += back;
+  pr.guard = 0;
+  return back;
+}
+
+/** 城邑易主前处理原守军：按比例退回原控制者。 */
+function dropGuard(s: State, p: number, refund: number) {
+  const pr = s.provs[p];
+  if (pr.guard > 0 && pr.controller && s.nations[pr.controller]?.alive) s.nations[pr.controller].troops += Math.floor(pr.guard * refund);
+  pr.guard = 0;
 }
 
 export function canAttack(s: State, world: World, by: string, p: number): { ok: boolean; why?: string } {
@@ -309,6 +355,7 @@ export function retreat(s: State, attackId: number) {
 function setController(s: State, world: World, p: number, by: string) {
   const pr = s.provs[p];
   const prev = pr.controller;
+  dropGuard(s, p, 0.2);
   pr.controller = by;
   if (pr.owner === null) {
     // 开拓蛮荒：直接成为属地
@@ -338,14 +385,18 @@ function stepAttacks(s: State, world: World) {
     const def = Math.max(30, defenseOf(s, world, a.target));
     const r = a.troops / def;
     const pr8 = (0.0055 * Math.pow(Math.min(r, 3), 0.8)) / terrainMul(world, a.target);
-    a.progress += pr8;
+    // 兵力远逊守军时，攻势被逐步压回
+    a.progress = r >= 0.5 ? a.progress + pr8 : Math.max(0, a.progress - pr8 * (0.5 - r) * 4);
     // 攻方每推进 1 单位，折损守备力量的一半
     a.troops -= 0.5 * def * pr8;
     if (pr.controller) {
       const d = s.nations[pr.controller];
       const cells = Math.max(1, controlledCells(s, world, d.id));
       const local = (d.troops / cells) * world.provs[a.target].cells.length;
-      d.troops = Math.max(0, d.troops - 0.8 * local * pr8);
+      const loss = 0.8 * (local + pr.guard) * pr8;
+      const fromGuard = local + pr.guard > 0 ? loss * (pr.guard / (local + pr.guard)) : 0;
+      pr.guard = Math.max(0, pr.guard - fromGuard);
+      d.troops = Math.max(0, d.troops - (loss - fromGuard));
     } else {
       pr.garrison = Math.max(0, pr.garrison - pr.garrison * pr8 * 0.9);
     }
@@ -609,6 +660,7 @@ export function applyPeace(s: State, world: World, war: War, winnerSide: 'att' |
     if (!pr.owner || !losers.includes(pr.owner)) continue;
     const taker = pr.controller && winners.includes(pr.controller) ? pr.controller : wLead;
     const from = pr.owner;
+    if (pr.controller !== taker) dropGuard(s, p, 1);
     pr.owner = taker; pr.controller = taker; pr.core = false; pr.ownedSince = s.month;
     s.nations[from].stability -= 3;
     addInfamy(s, world, taker, pr.dev, hasClaim(s, taker, p));
@@ -624,7 +676,11 @@ export function applyPeace(s: State, world: World, war: War, winnerSide: 'att' |
   s.provs.forEach((p) => {
     if (!p.owner) return;
     const ownerSide = sideOf(war, p.owner), ctrlSide = p.controller ? sideOf(war, p.controller) : null;
-    if (ownerSide && ctrlSide && ownerSide !== ctrlSide) p.controller = p.owner;
+    if (ownerSide && ctrlSide && ownerSide !== ctrlSide) {
+      if (p.guard > 0 && p.controller) s.nations[p.controller].troops += Math.floor(p.guard);
+      p.guard = 0;
+      p.controller = p.owner;
+    }
   });
   const all = [...war.att, ...war.def];
   s.attacks = s.attacks.filter((a) => {
@@ -685,6 +741,7 @@ function revolts(s: State, world: World) {
     const cand = s.provs.map((p, i) => [p, i] as const).filter(([p]) => p.owner === id && p.controller === id && !p.core);
     if (!cand.length) continue;
     const [p, i] = cand[Math.floor(rand(s) * cand.length)];
+    dropGuard(s, i, 1);
     p.owner = null; p.controller = null; p.core = false; p.garrison = wildGarrison(world, i, p.dev);
     s.attacks = s.attacks.filter((a) => a.target !== i || a.by !== id);
     log(s, `${provName(world, i)}民变，脱离${n.full}的统治。`, id === s.player ? 'bad' : 'info');
@@ -764,12 +821,12 @@ export function step(s: State, world: World, hooks: Hooks = {}) {
     const n = s.nations[id];
     if (!n.alive) continue;
     const cap = troopCap(s, world, id);
-    const f = cap > 0 ? n.troops / cap : 1;
+    const f = cap > 0 ? (n.troops + guardTotal(s, id)) / cap : 1;
     if (f < 1) {
       const regen = cap * 0.0009 * (4 * f * (1 - f) + 0.15) * econMult(s, id) * aiBonus(s, id);
       n.troops = Math.min(cap, n.troops + regen);
     } else if (f > 1.05) {
-      n.troops -= (n.troops - cap) * 0.01;
+      n.troops = Math.max(0, n.troops - (f - 1) * cap * 0.01);
     }
   }
   stepAttacks(s, world);

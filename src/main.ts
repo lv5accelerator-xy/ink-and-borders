@@ -59,6 +59,7 @@ const host: UIHost = {
 };
 
 const ui = new UI(host);
+ui.loadLayout();
 
 function start() {
   ui.enterGame();
@@ -157,7 +158,7 @@ function endPointer(e: PointerEvent) {
   if (wasTap && e.button === 0 && state) {
     const p = local(e);
     const prov = renderer.provAt(p.x, p.y);
-    if (e.shiftKey && prov >= 0) ui.attack(prov);
+    if (e.shiftKey && prov >= 0) ui.order(prov);
     else host.select(prov);
   }
   if (!pointers.size) dragFrom = null;
@@ -171,7 +172,7 @@ canvas.addEventListener('contextmenu', (e) => {
   if (!state) return;
   const p = local(e);
   const prov = renderer.provAt(p.x, p.y);
-  if (prov >= 0) { host.select(prov); ui.attack(prov); }
+  if (prov >= 0) { host.select(prov); ui.order(prov); }
 });
 
 canvas.addEventListener('wheel', (e) => {
