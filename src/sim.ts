@@ -153,8 +153,10 @@ export function aiBonus(s: State, id: string) {
 export function troopCap(s: State, world: World, id: string) {
   let cap = 400;
   s.provs.forEach((p, i) => {
-    if (p.owner !== id || p.controller !== id) return;
-    cap += p.dev * (p.core ? 110 : 55) + (p.city ? 500 : 0);
+    if (p.controller !== id) return;
+    // 本国核心地最多，新得之地次之，战时占领的敌城也立即提供部分兵源
+    if (p.owner === id) cap += p.dev * (p.core ? 110 : 55) + (p.city ? 500 : 0);
+    else cap += p.dev * 30;
     void i;
   });
   void world;
@@ -846,6 +848,14 @@ function checkEnd(s: State, world: World) {
 
 export interface Hooks { ai?: (s: State, world: World, phase: 'tick' | 'month') => void; }
 
+/** 每个逻辑帧的兵力回复量；已满时为 0。兵力在半满时回复最快，越接近上限越慢。 */
+export function troopRegen(s: State, world: World, id: string) {
+  const cap = troopCap(s, world, id);
+  const f = cap > 0 ? (s.nations[id].troops + guardTotal(s, id)) / cap : 1;
+  if (f >= 1) return 0;
+  return cap * 0.0009 * (4 * f * (1 - f) + 0.15) * econMult(s, id) * aiBonus(s, id);
+}
+
 export function step(s: State, world: World, hooks: Hooks = {}) {
   if (s.ended) return;
   if (s.events.length) return; // 等待玩家处理事件
@@ -856,8 +866,7 @@ export function step(s: State, world: World, hooks: Hooks = {}) {
     const cap = troopCap(s, world, id);
     const f = cap > 0 ? (n.troops + guardTotal(s, id)) / cap : 1;
     if (f < 1) {
-      const regen = cap * 0.0009 * (4 * f * (1 - f) + 0.15) * econMult(s, id) * aiBonus(s, id);
-      n.troops = Math.min(cap, n.troops + regen);
+      n.troops = Math.min(cap, n.troops + troopRegen(s, world, id));
     } else if (f > 1.05) {
       n.troops = Math.max(0, n.troops - (f - 1) * cap * 0.01);
     }

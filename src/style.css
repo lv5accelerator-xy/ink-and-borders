@@ -169,3 +169,4 @@ aside.right { right: 8px; width: 268px; background: var(--panel); border-radius:
 /* 国名：交战国红、盟国蓝 */
 .nm.foe { color: #b8231d; font-weight: 700; }
 .nm.ally { color: #1f55b8; font-weight: 700; }
+.stat small.full { color: var(--muted); }
