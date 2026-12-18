@@ -37,7 +37,7 @@ function defend(s: State, world: World, id: string) {
     const def = defenseOf(s, world, a.target);
     if (a.troops < def * 0.6 || a.progress < 0.15) continue;
     if (rand(s) > chance) continue;
-    reinforce(s, id, a.target, Math.min(n.troops * 0.45, a.troops * 0.7));
+    reinforce(s, world, id, a.target, Math.min(n.troops * 0.45, a.troops * 0.7));
     if (n.troops < cap * 0.1) return;
   }
 }

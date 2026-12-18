@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { buildWorld } from '../src/world';
-import { newGame, step, applyPeace, joinWar, refuseCall, TICKS_PER_MONTH, realmShare, reinforce, recallGuard, launchAttack, rivalsOf, type State } from '../src/sim';
+import { newGame, step, applyPeace, joinWar, refuseCall, TICKS_PER_MONTH, realmShare, reinforce, recallGuard, launchAttack, rivalsOf, guardCap, troopCap, troopRegen, type State } from '../src/sim';
 import { runAI } from '../src/ai';
 
 const world = buildWorld();
@@ -60,16 +60,20 @@ describe('simulation', () => {
 
 describe('reinforcement', () => {
   /** 赵国长平受秦军进攻：只看攻防，不跑电脑决策。 */
-  function siege(guardShare: number) {
+  function siege(guard: boolean) {
     const s = newGame(world, 'zhao', 'normal', 777);
     const cp = world.byId.get('changping')!;
     const zhao = s.nations.zhao, qin = s.nations.qin;
-    zhao.troops = 20000; qin.troops = 40000;
-    if (guardShare > 0) {
-      const r = reinforce(s, 'zhao', cp, zhao.troops * guardShare);
+    zhao.troops = troopCap(s, world, 'zhao'); qin.troops = 40000;
+    if (guard) {
+      const r = reinforce(s, world, 'zhao', cp, 99999);
       expect(r.ok).toBe(true);
+      // 一城驻军有上限，且不占兵力上限
+      expect(r.sent).toBeLessThanOrEqual(guardCap(s, world, cp));
+      expect(troopRegen(s, world, 'zhao')).toBeGreaterThan(0);
+      expect(reinforce(s, world, 'zhao', cp, 1000).ok).toBe(false);
     }
-    launchAttack(s, world, 'qin', cp, 12000);
+    launchAttack(s, world, 'qin', cp, 3000);
     let taken = -1;
     for (let t = 0; t < 600 && taken < 0; t++) {
       step(s, world);
@@ -81,8 +85,8 @@ describe('reinforcement', () => {
   }
 
   test('an undefended town falls, a reinforced one holds', () => {
-    expect(siege(0).taken).toBeGreaterThanOrEqual(0);
-    const held = siege(0.6);
+    expect(siege(false).taken).toBeGreaterThanOrEqual(0);
+    const held = siege(true);
     expect(held.taken).toBe(-1);
     expect(held.s.provs[held.cp].controller).toBe('zhao');
   });
@@ -91,11 +95,11 @@ describe('reinforcement', () => {
     const s = newGame(world, 'zhao', 'normal', 777);
     const hd = world.byId.get('handan')!;
     const before = s.nations.zhao.troops;
-    const r = reinforce(s, 'zhao', hd, 1000);
+    const r = reinforce(s, world, 'zhao', hd, 1000);
     expect(r.ok).toBe(true);
     expect(s.provs[hd].guard).toBe(1000);
     expect(s.nations.zhao.troops).toBe(before - 1000);
-    expect(reinforce(s, 'zhao', world.byId.get('xianyang')!, 1000).ok).toBe(false);
+    expect(reinforce(s, world, 'zhao', world.byId.get('xianyang')!, 1000).ok).toBe(false);
     expect(recallGuard(s, 'zhao', hd)).toBe(1000);
     expect(s.provs[hd].guard).toBe(0);
   });

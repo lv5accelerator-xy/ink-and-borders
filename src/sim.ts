@@ -294,11 +294,25 @@ export function incomingAttacks(s: State, p: number) {
 }
 
 /** 派兵增援自己控制的城邑：兵力从机动兵力转为该城守军。 */
-export function reinforce(s: State, by: string, p: number, troops: number): { ok: boolean; why?: string; sent?: number } {
+function formatNum(v: number) { return v >= 10000 ? `${(v / 10000).toFixed(1)}万` : `${Math.round(v)}`; }
+
+/** 一城最多可驻的兵：本国兵力上限的四成，有关隘再多五成；全国驻军合计不超过兵力上限。 */
+export function guardCap(s: State, world: World, p: number) {
+  const pr = s.provs[p];
+  if (!pr.controller) return 0;
+  const cap = troopCap(s, world, pr.controller);
+  const city = Math.round(cap * 0.4 * (pr.fort ? 1.5 : 1));
+  const room = cap - (guardTotal(s, pr.controller) - pr.guard);
+  return Math.max(0, Math.min(city, room));
+}
+
+export function reinforce(s: State, world: World, by: string, p: number, troops: number): { ok: boolean; why?: string; sent?: number } {
   const pr = s.provs[p];
   if (pr.controller !== by) return { ok: false, why: '只能增援自己控制的城邑' };
   const n = s.nations[by];
-  troops = Math.floor(Math.min(troops, n.troops));
+  const room = Math.floor(guardCap(s, world, p) - pr.guard);
+  if (room < 50) return { ok: false, why: `此城驻军已满（最多 ${formatNum(guardCap(s, world, p))}）` };
+  troops = Math.floor(Math.min(troops, n.troops, room));
   if (troops < 50) return { ok: false, why: '兵力不足' };
   n.troops -= troops;
   pr.guard += troops;
@@ -851,7 +865,7 @@ export interface Hooks { ai?: (s: State, world: World, phase: 'tick' | 'month') 
 /** 每个逻辑帧的兵力回复量；已满时为 0。兵力在半满时回复最快，越接近上限越慢。 */
 export function troopRegen(s: State, world: World, id: string) {
   const cap = troopCap(s, world, id);
-  const f = cap > 0 ? (s.nations[id].troops + guardTotal(s, id)) / cap : 1;
+  const f = cap > 0 ? s.nations[id].troops / cap : 1;
   if (f >= 1) return 0;
   return cap * 0.0009 * (4 * f * (1 - f) + 0.15) * econMult(s, id) * aiBonus(s, id);
 }
@@ -864,7 +878,7 @@ export function step(s: State, world: World, hooks: Hooks = {}) {
     const n = s.nations[id];
     if (!n.alive) continue;
     const cap = troopCap(s, world, id);
-    const f = cap > 0 ? (n.troops + guardTotal(s, id)) / cap : 1;
+    const f = cap > 0 ? n.troops / cap : 1;
     if (f < 1) {
       n.troops = Math.min(cap, n.troops + troopRegen(s, world, id));
     } else if (f > 1.05) {

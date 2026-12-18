@@ -6,7 +6,7 @@ import {
   allianceAcceptance, allied, alliesOf, applyPeace, atWar, breakAlliance, build, buildCost, canAttack,
   claimPending, dateLabel, declareWar, defenseOf, fabricateClaim, hasClaim, joinWar, launchAttack, makeAlliance,
   monthlyIncome, nameOf, overextension, peaceAcceptable, peaceCost, provinceCost, realmShare, recruit, refuseCall,
-  retreat, sendGift, sideOf, troopCap, troopRegen, TPS, truceUntil, warScore, warsOf, reinforce, recallGuard, incomingAttacks, rivalsOf,
+  retreat, sendGift, sideOf, troopCap, troopRegen, TPS, truceUntil, warScore, warsOf, reinforce, recallGuard, incomingAttacks, rivalsOf, guardCap,
 } from './sim';
 import { formatTroops } from './render';
 import type { World } from './world';
@@ -112,7 +112,7 @@ export class UI {
   private howto() {
     return `<ul>
       <li><b>开疆：</b>点选与你接壤的城邑，按「进攻」或在地图上<b>右键</b>（手机点「进攻」）出兵。滑杆决定每次投入多少兵力。无主的蛮荒之地随时可以开拓。</li>
-      <li><b>防守：</b>敌军攻打你的城邑时，左栏会出现「告急」。点「增援」或<b>右键自己的城邑</b>，按出兵比例派兵驻守；驻军守城比分散在全国更顶用，兵力远胜来敌时还能把攻势压回去。驻军可随时撤回。</li>
+      <li><b>防守：</b>敌军攻打你的城邑时，左栏会出现「告急」。点「增援」或<b>右键自己的城邑</b>，按出兵比例派兵驻守；驻军守城比分散在全国更顶用，兵力远胜来敌时还能把攻势压回去。驻军不占兵力上限，每城最多驻全国上限的四成（有关隘多五成），全国驻军合计不超过兵力上限。驻军可随时撤回。</li>
       <li><b>界面：</b>左右两栏都能收起（◀ / ▶），把地图让出来。</li>
       <li><b>兵与钱：</b>兵力每秒自动回复，兵力旁会显示回复速度，到上限显示「已满」就不再增长。上限取决于疆域与城池，开拓、攻城、筑城都能提高；钱每月结算，可建城、关隘、市集，也可募兵。养兵越多，开支越大。</li>
       <li><b>宣战：</b>先对邻国城邑「宣称」（${COST.claim} 金，${CLAIM_MONTHS} 个月），再宣战；师出无名会让国内不稳、诸侯侧目。</li>
@@ -172,7 +172,7 @@ export class UI {
     }
     for (const a of this.threats(s)) set(`thr-${a.id}`, `${formatTroops(a.troops)} · ${Math.floor(a.progress * 100)}%`);
     const sel = this.host.selected;
-    if (sel >= 0) { set('v-guard', formatTroops(s.provs[sel].guard)); set('v-def', `约 ${formatTroops(defenseOf(s, this.host.world, sel))}`); }
+    if (sel >= 0) { set('v-guard', s.provs[sel].controller === s.player ? `${formatTroops(s.provs[sel].guard)} / ${formatTroops(guardCap(s, this.host.world, sel))}` : formatTroops(s.provs[sel].guard)); set('v-def', `约 ${formatTroops(defenseOf(s, this.host.world, sel))}`); }
   }
 
   private render(s: State) {
@@ -183,7 +183,7 @@ export class UI {
     const speeds = ['⏸', '1×', '2×', '3×', '4×'];
     const top = `<div class="topbar">
       <div class="me">${chip(me.color)}<b>${me.full}</b></div>
-      <div class="stat troops" title="兵力 / 上限。兵力每秒自动回复，半满时最快，越接近上限越慢，满了就停。开拓疆土、攻占城邑、筑城都能提高上限；驻军也计入上限。"><span>兵</span><b id="v-troops"></b><small id="v-regen" class="up"></small><i class="bar"><i id="troop-bar"></i></i></div>
+      <div class="stat troops" title="兵力 / 上限。兵力每秒自动回复，半满时最快，越接近上限越慢，满了就停。开拓疆土、攻占城邑、筑城都能提高上限。派去驻守的兵不占这个上限。"><span>兵</span><b id="v-troops"></b><small id="v-regen" class="up"></small><i class="bar"><i id="troop-bar"></i></i></div>
       <div class="stat" title="国库与每月收支（含养兵开支）"><span>金</span><b>${fmt(me.gold)}</b><small class="${income >= 0 ? 'up' : 'down'}">${income >= 0 ? '+' : ''}${income.toFixed(1)}/月</small></div>
       <div class="stat ${me.stability < 35 ? 'warn' : ''}" title="稳定度影响收入与兵力回复；过低会生叛乱。扩张过度（${Math.round(overextension(s, s.player))}%）会拉低稳定。"><span>稳</span><b>${Math.round(me.stability)}</b></div>
       <div class="stat ${me.infamy >= 50 ? 'warn' : ''}" title="恶名：50 以上邻国可能合纵，70 以上合纵之师会来伐。每月自然下降。"><span>恶名</span><b>${Math.round(me.infamy)}</b></div>
@@ -250,7 +250,7 @@ export class UI {
     const blds = (['city', 'fort', 'market'] as Building[]).filter((b) => pr[b]).map((b) => ({ city: '城池', fort: '关隘', market: '市集' })[b]);
     parts.push(`<dl class="facts"><dt>发展</dt><dd>${pr.dev}</dd><dt>地形</dt><dd>${terrainName(g.rough)}</dd>
       <dt>守备</dt><dd id="v-def">约 ${formatTroops(defenseOf(s, w, p))}</dd><dt>建筑</dt><dd>${blds.join('、') || '无'}</dd>
-      ${pr.guard > 0 || pr.controller === s.player ? `<dt>驻军</dt><dd id="v-guard">${formatTroops(pr.guard)}</dd>` : ''}</dl>`);
+      ${pr.guard > 0 || pr.controller === s.player ? `<dt>驻军</dt><dd id="v-guard" title="驻军 / 此城可驻上限。驻军不占兵力上限，但全国驻军合计不超过兵力上限。">${pr.controller === s.player ? `${formatTroops(pr.guard)} / ${formatTroops(guardCap(s, w, p))}` : formatTroops(pr.guard)}</dd>` : ''}</dl>`);
     const battle = BATTLES[g.id];
     if (battle) parts.push(`<blockquote class="battle">⚔ ${esc(battle)}</blockquote>`);
 
@@ -558,7 +558,7 @@ export class UI {
   reinforce(p: number) {
     const s = this.host.state();
     if (!s || s.ended) return;
-    const r = reinforce(s, s.player, p, Math.floor(s.nations[s.player].troops * this.host.ratio));
+    const r = reinforce(s, this.host.world, s.player, p, Math.floor(s.nations[s.player].troops * this.host.ratio));
     this.toast(r.ok ? `${this.host.world.provs[p].name}增援 ${formatTroops(r.sent!)} 兵。` : r.why!, r.ok ? 'ok' : 'bad');
     this.sig = '';
   }
