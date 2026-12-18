@@ -1,7 +1,7 @@
 // 界面：开局、顶栏、城邑与外交面板、战争与议和、事件弹窗、结局。
 import { BATTLES, NATIONS, PLAYABLE, END_YEAR_BC } from './scenario';
 import {
-  COST, RECRUIT_COST, CLAIM_MONTHS, TOTAL_MONTHS, WIN_SHARE,
+  COST, RECRUIT_COST, graceLeft, CLAIM_MONTHS, TOTAL_MONTHS, WIN_SHARE,
   type Building, type Difficulty, type PlayerEvent, type State,
   allianceAcceptance, allied, alliesOf, applyPeace, atWar, breakAlliance, build, buildCost, canAttack,
   claimPending, dateLabel, declareWar, defenseOf, fabricateClaim, hasClaim, joinWar, launchAttack, makeAlliance,
@@ -112,7 +112,8 @@ export class UI {
   private howto() {
     return `<ul>
       <li><b>开疆：</b>点选与你接壤的城邑，按「进攻」或在地图上<b>右键</b>（手机点「进攻」）出兵。滑杆决定每次投入多少兵力。无主的蛮荒之地随时可以开拓。</li>
-      <li><b>防守：</b>敌军攻打你的城邑时，左栏会出现「告急」。点「增援」或<b>右键自己的城邑</b>，按出兵比例派兵驻守；驻军守城比分散在全国更顶用，兵力远胜来敌时还能把攻势压回去。驻军不占兵力上限，每城最多驻全国上限的四成（有关隘多五成），全国驻军合计不超过兵力上限。驻军可随时撤回。</li>
+      <li><b>防守：</b>敌军攻打你的城邑时，左栏会出现「告急」。点「增援」或<b>右键自己的城邑</b>，按出兵比例派兵驻守；驻军守城比分散在全国更顶用，兵力远胜来敌时还能把攻势压回去。驻军不占兵力上限，每城最多驻全国上限的四成（有关隘多五成），全国驻军合计不超过兵力上限。驻军可随时撤回。开局头几个月（简单 18 月、普通 9 月）敌军攻打你的城邑推进较慢，可趁机布防。</li>
+      <li><b>进攻受挫：</b>兵力远逊守军、毫无进展的攻势约 6 秒后自行撤回，保留六成兵力，不会白白耗光。</li>
       <li><b>界面：</b>左右两栏都能收起（◀ / ▶），把地图让出来。</li>
       <li><b>兵与钱：</b>兵力每秒自动回复，兵力旁会显示回复速度，到上限显示「已满」就不再增长。上限取决于疆域与城池，开拓、攻城、筑城都能提高；钱每月结算，可建城、关隘、市集，也可募兵。养兵越多，开支越大。</li>
       <li><b>宣战：</b>先对邻国城邑「宣称」（${COST.claim} 金，${CLAIM_MONTHS} 个月），再宣战；师出无名会让国内不稳、诸侯侧目。</li>
@@ -168,7 +169,7 @@ export class UI {
     set('v-ratio', `${Math.round(this.host.ratio * 100)}%`);
     for (const a of s.attacks) if (a.by === s.player) {
       const rv = rivalsOf(s, a);
-      set(`atk-${a.id}`, `${formatTroops(a.troops)} · ${Math.floor(a.progress * 100)}%${rv.length ? ` · 与${rv.map((o) => s.nations[o.by].name).join('、')}交锋` : ''}`);
+      set(`atk-${a.id}`, `${formatTroops(a.troops)} · ${Math.floor(a.progress * 100)}%${rv.length ? ` · 与${rv.map((o) => s.nations[o.by].name).join('、')}交锋` : (a.stall ?? 0) > 15 ? ' · 受挫，将撤回' : ''}`);
     }
     for (const a of this.threats(s)) set(`thr-${a.id}`, `${formatTroops(a.troops)} · ${Math.floor(a.progress * 100)}%`);
     const sel = this.host.selected;
@@ -219,7 +220,7 @@ export class UI {
     const threatHtml = threats.length ? `<div class="card alarm"><h3>告急 · 敌军来犯</h3>${threats.map((a) => `<div class="row">
       <button class="link" data-a="goto" data-id="${a.target}">${esc(w.provs[a.target].name)}</button>${chip(s.nations[a.by].color)}<span class="mono" id="thr-${a.id}"></span>
       <button class="btn tiny primary" data-a="reinforce" data-id="${a.target}" title="按出兵比例派兵驻守此城">增援</button></div>`).join('')}
-      <small class="muted">增援的兵会留下驻守；右键自己的城邑也能增援。</small></div>` : '';
+      <small class="muted">增援的兵会留下驻守；右键自己的城邑也能增援。${graceLeft(s) ? `开局头几个月敌军攻势较缓（还剩 ${graceLeft(s)} 月），趁早布防。` : ''}</small></div>` : '';
 
     const recent = s.log.slice(-6).reverse().map((l) => `<li class="k-${l.kind}"><span>${dateLabel(l.month).replace(/年.*/, '年')}</span>${esc(l.text)}</li>`).join('');
 

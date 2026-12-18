@@ -9,10 +9,10 @@ import type { World } from './world';
 
 const AGGRO: Record<string, number> = { exp: 1.25, opp: 1.6, cau: 2.2 };
 
-export function runAI(s: State, world: World, phase: 'tick' | 'month') {
+export function runAI(s: State, world: World, phase: 'tick' | 'month', includePlayer = false) {
   s.order.forEach((id, idx) => {
     const n = s.nations[id];
-    if (!n.alive || id === s.player) return;
+    if (!n.alive || (id === s.player && !includePlayer)) return;
     if (phase === 'tick') {
       if ((s.tick + idx) % 10 === 0) { defend(s, world, id); tactics(s, world, id); }
     } else {
@@ -37,7 +37,7 @@ function defend(s: State, world: World, id: string) {
     const def = defenseOf(s, world, a.target);
     if (a.troops < def * 0.6 || a.progress < 0.15) continue;
     if (rand(s) > chance) continue;
-    reinforce(s, world, id, a.target, Math.min(n.troops * 0.45, a.troops * 0.7));
+    reinforce(s, world, id, a.target, Math.min(n.troops * 0.4, a.troops * 0.5));
     if (n.troops < cap * 0.1) return;
   }
 }
@@ -68,8 +68,8 @@ function tactics(s: State, world: World, id: string) {
     if (mine.some((a) => a.target === p)) continue;
     if (!canAttack(s, world, id, p).ok) continue;
     const def = Math.max(30, defenseOf(s, world, p));
-    const need = def * 1.6;
-    if (need > n.troops * 0.6) continue;
+    const need = def * 1.35;
+    if (need > n.troops * 0.7) continue;
     let score = (pr.dev + 1) / (def / 1000 + 0.5);
     if (pr.owner === id) score *= 3; // 收复失地
     if (pr.controller && s.nations[pr.controller].capital === p) score *= 1.5;
@@ -78,7 +78,7 @@ function tactics(s: State, world: World, id: string) {
     if (score > bestScore) { bestScore = score; best = p; bestNeed = need; }
   }
   if (best < 0) return;
-  const commit = Math.min(n.troops * 0.6, Math.max(bestNeed, n.troops * (atWarNow ? 0.35 : 0.25)));
+  const commit = Math.min(n.troops * 0.7, Math.max(bestNeed, n.troops * (atWarNow ? 0.35 : 0.25)));
   launchAttack(s, world, id, best, commit);
 }
 
@@ -146,7 +146,9 @@ function diplomacy(s: State, world: World, id: string) {
     const want = ratio * (1 + Math.max(0, -(s.opinion[id][t] ?? 0)) / 100);
     if (want > best) { best = want; target = t; }
   }
-  if (!target || best < AGGRO[n.ai] * (s.difficulty === 'easy' && target === s.player ? 1.3 : 1)) return;
+  // 天下大势：年代越晚，列国越不甘守成
+  const era = Math.max(0.7, 1 - s.month / (12 * 40));
+  if (!target || best < AGGRO[n.ai] * era * (s.difficulty === 'easy' && target === s.player ? 1.3 : 1)) return;
   const claimable = s.provs.map((p, i) => [p, i] as const).filter(([p, i]) => p.owner === target
     && world.provs[i].neighbors.some((x) => s.provs[x].owner === id));
   const claimed = claimable.some(([, i]) => hasClaim(s, id, i));
@@ -171,7 +173,7 @@ function peace(s: State, world: World, id: string) {
     const months = s.month - war.start;
     const n = s.nations[id];
 
-    if (score >= 25 || (months >= 18 && score >= 10)) {
+    if (score >= 25 || (months >= 12 && score >= 10) || (months >= 24 && score >= 5)) {
       // 索要已占之地
       const occupied = s.provs.map((p, i) => [p, i] as const)
         .filter(([p]) => p.owner && war[other].includes(p.owner) && p.controller && war[side].includes(p.controller))
@@ -211,14 +213,14 @@ function peace(s: State, world: World, id: string) {
         }
         n.nextDemand = s.month + 10;
         s.events.push({ id: s.nextId++, kind: 'peaceOffer', from: id, warId: war.id, provs, reparations: provs.length === 0 });
-      } else if (months >= 30 && Math.abs(score) < 12) {
+      } else if (months >= 24 && Math.abs(score) < 15) {
         n.nextDemand = s.month + 12;
         s.events.push({ id: s.nextId++, kind: 'whitePeace', from: id, warId: war.id });
       }
       continue;
     }
 
-    if (months >= 36 && Math.abs(score) < 12) {
+    if (months >= 24 && Math.abs(score) < 15) {
       applyPeace(s, world, war, side, [], false);
     }
   }

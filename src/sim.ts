@@ -33,7 +33,7 @@ export interface Prov {
   guard: number;    // 控制者派驻的守军（增援），不计入机动兵力
 }
 
-export interface Attack { id: number; by: string; target: number; troops: number; progress: number; met?: string[]; }
+export interface Attack { id: number; by: string; target: number; troops: number; progress: number; met?: string[]; stall?: number; }
 export interface War { id: number; name: string; att: string[]; def: string[]; start: number; }
 export interface Claim { by: string; prov: number; ready: number; }
 export interface Truce { a: string; b: string; until: number; }
@@ -277,6 +277,19 @@ export function defenseOf(s: State, world: World, p: number): number {
   return (share * 1.4 + pr.guard * GUARD_MULT + pr.dev * 30) * tm;
 }
 
+/** 攻势毫无进展多少刻后自行撤回（约 6 秒）。 */
+export const STALL_TICKS = 60;
+
+/** 开局缓冲：前若干月，敌军攻打玩家城邑推进放慢。 */
+export const GRACE: Record<Difficulty, { months: number; mult: number }> = {
+  easy: { months: 18, mult: 0.45 }, normal: { months: 9, mult: 0.6 }, hard: { months: 0, mult: 1 },
+};
+export function graceMult(s: State) {
+  const g = GRACE[s.difficulty];
+  return s.month < g.months ? g.mult : 1;
+}
+export function graceLeft(s: State) { return Math.max(0, GRACE[s.difficulty].months - s.month); }
+
 /** 驻军守城的效率：同样的兵，驻守比分散在全国更顶用。 */
 export const GUARD_MULT = 1.8;
 
@@ -425,7 +438,8 @@ function stepAttacks(s: State, world: World) {
     if (!ok.ok) { endAttack(s, a, pr.controller === a.by ? 1 : 0.7); continue; }
     const def = Math.max(30, defenseOf(s, world, a.target));
     const r = a.troops / def;
-    const pr8 = (0.0055 * Math.pow(Math.max(0, Math.min(r, 3)), 0.8)) / terrainMul(world, a.target);
+    const pr8 = (0.0055 * Math.pow(Math.max(0, Math.min(r, 3)), 0.8)) / terrainMul(world, a.target)
+      * (pr.controller === s.player && a.by !== s.player ? graceMult(s) : 1);
     // 兵力远逊守军时，攻势被逐步压回
     const o = opp.get(a);
     if (o !== undefined) {
@@ -445,6 +459,13 @@ function stepAttacks(s: State, world: World) {
       d.troops = Math.max(0, d.troops - (loss - fromGuard));
     } else {
       pr.garrison = Math.max(0, pr.garrison - pr.garrison * pr8 * 0.9);
+    }
+    // 攻势受挫：兵力远逊、毫无进展时，残部自行撤回，免得空耗
+    a.stall = r < 0.5 && a.progress <= 0.001 && o === undefined ? (a.stall ?? 0) + 1 : 0;
+    if (a.stall >= STALL_TICKS && a.troops > 1) {
+      if (a.by === s.player) log(s, `攻打${provName(world, a.target)}受挫，残部撤回。`, 'bad');
+      endAttack(s, a, 0.6);
+      continue;
     }
     if (a.troops <= 1) {
       s.attacks = s.attacks.filter((x) => x !== a);

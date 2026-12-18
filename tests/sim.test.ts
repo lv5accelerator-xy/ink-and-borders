@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { buildWorld } from '../src/world';
-import { newGame, step, applyPeace, joinWar, refuseCall, TICKS_PER_MONTH, realmShare, reinforce, recallGuard, launchAttack, rivalsOf, guardCap, troopCap, troopRegen, type State } from '../src/sim';
+import { newGame, step, applyPeace, joinWar, refuseCall, TICKS_PER_MONTH, realmShare, reinforce, recallGuard, launchAttack, rivalsOf, guardCap, troopCap, troopRegen, graceMult, STALL_TICKS, type State } from '../src/sim';
 import { runAI } from '../src/ai';
 
 const world = buildWorld();
@@ -133,5 +133,30 @@ describe('contested wilderness', () => {
     let soloLeft = 0;
     for (let t = 0; t < 900 && alone.s.provs[alone.p].controller === null; t++) { soloLeft = solo.troops; step(alone.s, world); alone.s.events.length = 0; }
     expect(big.troops).toBeLessThan(soloLeft);
+  });
+});
+
+describe('pacing', () => {
+  test('a hopeless attack pulls back on its own instead of tying troops up forever', () => {
+    const s = newGame(world, 'zhao', 'normal', 5);
+    const target = s.provs.findIndex((p, i) => p.controller === 'qin' && world.provs[i].neighbors.some((n) => s.provs[n].controller === 'zhao'));
+    s.provs[target].guard = 3000;
+    const before = s.nations.zhao.troops;
+    const a = launchAttack(s, world, 'zhao', target, 200)!;
+    expect(a).toBeTruthy();
+    for (let t = 0; t < STALL_TICKS + 5; t++) { step(s, world); s.events.length = 0; }
+    expect(s.attacks.includes(a)).toBe(false);
+    expect(s.provs[target].controller).toBe('qin');
+    // 残部回营
+    expect(s.nations.zhao.troops).toBeGreaterThan(before - 200);
+  });
+
+  test('enemy pushes against the player are slowed early on, by difficulty', () => {
+    const easy = newGame(world, 'zhao', 'easy', 1), normal = newGame(world, 'zhao', 'normal', 1), hard = newGame(world, 'zhao', 'hard', 1);
+    expect(graceMult(easy)).toBeLessThan(graceMult(normal));
+    expect(graceMult(normal)).toBeLessThan(1);
+    expect(graceMult(hard)).toBe(1);
+    normal.month = 9;
+    expect(graceMult(normal)).toBe(1);
   });
 });
