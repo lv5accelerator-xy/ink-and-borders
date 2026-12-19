@@ -364,6 +364,21 @@ describe('auto defence', () => {
     expect(guardTotal(s, 'zhao')).toBe(0);
   });
 
+  test('when the enemy piles in, more troops go even past the cap, keeping a tenth in hand', () => {
+    const { s, fronts } = invaded(0.4);
+    for (let t = 0; t < 10; t++) { step(s, world); s.events.length = 0; }
+    const before = s.provs[fronts[0]].guard;
+    launchAttack(s, world, 'qin', fronts[0], 2000);
+    for (let t = 0; t < 10; t++) { step(s, world); s.events.length = 0; }
+    expect(s.provs[fronts[0]].guard).toBeGreaterThan(before + 500);
+    const total = s.nations.zhao.troops + guardTotal(s, 'zhao');
+    expect(guardTotal(s, 'zhao')).toBeGreaterThan(total * 0.4);
+    expect(s.nations.zhao.troops).toBeGreaterThanOrEqual(total * 0.1 - 1);
+    expect(s.log.some((l) => l.text.includes('自动守土动用后备兵力'))).toBe(true);
+    for (let t = 0; t < 200; t++) { step(s, world); s.events.length = 0; }
+    expect(s.provs[fronts[0]].controller).toBe('zhao');
+  });
+
   test('switched off, nothing is sent', () => {
     const { s, fronts } = invaded(0);
     for (let t = 0; t < 10; t++) { step(s, world); s.events.length = 0; }

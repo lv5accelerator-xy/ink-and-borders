@@ -44,7 +44,7 @@ export interface Prov {
   prev?: string;    // 议和割让前的原主，可以归还
 }
 
-export interface Attack { id: number; by: string; target: number; troops: number; progress: number; met?: string[]; stall?: number; age?: number; snap?: number; }
+export interface Attack { id: number; by: string; target: number; troops: number; progress: number; met?: string[]; stall?: number; age?: number; snap?: number; emerg?: boolean; }
 export interface War { id: number; name: string; att: string[]; def: string[]; start: number; invited?: string[]; }
 export interface Claim { by: string; prov: number; ready: number; }
 export interface Truce { a: string; b: string; until: number; }
@@ -450,6 +450,8 @@ export function reinforce(s: State, world: World, by: string, p: number, troops:
 export const AUTO_DEFEND_TICKS = 5;
 /** 自动守土把攻守比压到这个值以下：攻方推不动，过一会儿便会受挫撤回。 */
 export const AUTO_DEFEND_TARGET = 0.45;
+/** 告急时动用守土上限外的兵力，但机动兵力至少留总兵力的这一成。 */
+export const AUTO_DEFEND_KEEP = 0.1;
 
 /**
  * 自动守土（只管玩家）：敌军撤走的城邑收回驻军；正受攻打的城邑按需派兵，
@@ -465,24 +467,45 @@ export function autoDefend(s: State, world: World) {
   }
   const threats = s.attacks.filter((a) => a.by !== id && s.provs[a.target].controller === id).sort((a, b) => b.progress - a.progress);
   if (!threats.length) return;
-  let budget = (n.troops + guardTotal(s, id)) * ratio - guardTotal(s, id);
-  const done = new Set<number>();
-  for (const a of threats) {
-    if (budget < 50 || n.troops < 50) break;
-    if (done.has(a.target)) continue;
-    done.add(a.target);
-    const enemy = incomingAttacks(s, a.target).reduce((t, x) => t + x.troops, 0);
-    const def = defenseOf(s, world, a.target);
+  const total = n.troops + guardTotal(s, id);
+  let budget = total * ratio - guardTotal(s, id);
+  // 城邑快守不住时突破守土上限，动用机动兵力，只留一成在手
+  let reserve = n.troops - total * AUTO_DEFEND_KEEP;
+  /** 把这座城的守备补到能压住来敌；返回还差多少守备。 */
+  const shore = (p: number, limit: number) => {
+    const enemy = incomingAttacks(s, p).reduce((t, x) => t + x.troops, 0);
+    const def = defenseOf(s, world, p);
     const want = enemy / AUTO_DEFEND_TARGET;
-    if (def >= want) continue;
+    if (def >= want || limit < 50) return { sent: 0, short: Math.max(0, want - def), enemy, def };
     // 每一个驻兵能添多少守备（地形、关隘、都城都算在内）
-    const pr = s.provs[a.target];
+    const pr = s.provs[p];
     pr.guard += 1000;
-    const per = (defenseOf(s, world, a.target) - def) / 1000;
+    const per = (defenseOf(s, world, p) - def) / 1000;
     pr.guard -= 1000;
     const need = Math.ceil((want - def) / Math.max(0.1, per));
-    const r = reinforce(s, world, id, a.target, Math.min(need, budget));
-    if (r.ok) budget -= r.sent!;
+    const r = reinforce(s, world, id, p, Math.min(need, limit));
+    const sent = r.ok ? r.sent! : 0;
+    return { sent, short: Math.max(0, want - defenseOf(s, world, p)), enemy, def: defenseOf(s, world, p) };
+  };
+  const targets = [...new Set(threats.map((a) => a.target))];
+  // 第一轮：在守土上限内，推进最快的先救
+  for (const p of targets) {
+    if (budget < 50 || n.troops < 50) break;
+    const r = shore(p, budget);
+    budget -= r.sent; reserve -= r.sent;
+  }
+  // 第二轮：仍压不住、攻势还在推进的城，动用上限外的兵力
+  for (const p of targets) {
+    if (reserve < 50 || n.troops < 50) break;
+    const enemy = incomingAttacks(s, p).reduce((t, x) => t + x.troops, 0);
+    if (enemy / Math.max(30, defenseOf(s, world, p)) < 0.5) continue;
+    const r = shore(p, reserve);
+    reserve -= r.sent;
+    const a = threats.find((x) => x.target === p);
+    if (r.sent > 0 && a && !a.emerg) {
+      a.emerg = true;
+      log(s, `${provName(world, p)}吃紧，自动守土动用后备兵力增援。`, 'war');
+    }
   }
 }
 
