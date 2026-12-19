@@ -1,7 +1,7 @@
 // 电脑对手：每 10 帧决定进攻，每月决定建造、外交、宣战与议和。
 import {
   type State, type War, type Building, COST, ultimatumTarget, realmShare, TECH_IDS, TECH_MAX, techCost, techLevel, upgradeTech, alliesOf, allied, allianceAcceptance, applyPeace, atWar, build,
-  buildCost, canAttack, declareWar, defenseOf, enemiesOf, fabricateClaim, hasClaim, claimPending, launchAttack,
+  buildCost, sphereBlocks, canAttack, declareWar, defenseOf, enemiesOf, fabricateClaim, hasClaim, claimPending, launchAttack,
   makeAlliance, neighbors, ownedDev, peaceAcceptable, peaceCost, provinceCost, cessionPlan, rand, sideOf, troopCap,
   truceUntil, warScore, warsOf, monthlyIncome, recruit, reinforce, recallGuard, incomingAttacks,
 } from './sim';
@@ -50,6 +50,15 @@ function tactics(s: State, world: World, id: string) {
   const n = s.nations[id];
   const cap = troopCap(s, world, id);
   const mine = s.attacks.filter((a) => a.by === id);
+  // 攻势被守军增援压住时，有余兵就加派，免得白白撤回
+  if (n.troops > cap * 0.15) {
+    for (const a of mine) {
+      const def = defenseOf(s, world, a.target);
+      if (a.troops >= def * 1.15 || a.progress > 0.85) continue;
+      const add = Math.min(n.troops * 0.5, def * 1.4 - a.troops);
+      if (add > 50) { launchAttack(s, world, id, a.target, add); return; }
+    }
+  }
   const maxAttacks = 1 + Math.min(3, Math.floor(cap / 5000)) + (n.minor ? -1 : 0);
   if (mine.length >= Math.max(1, maxAttacks)) return;
   const enemies = enemiesOf(s, id);
@@ -65,7 +74,7 @@ function tactics(s: State, world: World, id: string) {
     if (pr.controller === null) {
       if (n.minor) continue;
       if (pr.owner !== null) continue;
-    } else if (!enemies.includes(pr.controller)) continue;
+    } else if (!enemies.includes(pr.controller) || sphereBlocks(s, id, pr.controller)) continue;
     if (mine.some((a) => a.target === p)) continue;
     if (!canAttack(s, world, id, p).ok) continue;
     const def = Math.max(30, defenseOf(s, world, p));
@@ -147,7 +156,7 @@ function diplomacy(s: State, world: World, id: string) {
   const myPower = n.troops + alliesOf(s, id).reduce((a, x) => a + s.nations[x].troops * 0.5, 0);
   let target: string | null = null, best = 0;
   for (const t of nb) {
-    if (allied(s, id, t) || truceUntil(s, id, t)) continue;
+    if (allied(s, id, t) || truceUntil(s, id, t) || sphereBlocks(s, id, t)) continue;
     const theirSide = [t, ...alliesOf(s, t).filter((x) => x !== id)];
     const ratio = myPower / Math.max(1, sideTroops(s, theirSide));
     const want = ratio * (1 + Math.max(0, -(s.opinion[id][t] ?? 0)) / 100);

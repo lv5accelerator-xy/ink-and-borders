@@ -1,7 +1,9 @@
 // 游戏规则与状态推进。状态是纯数据（可直接存档），World 是只读的地理。
 import { GOALS, rewardText, type GoalDef, type Reward } from './goals';
+import { JING_PROVS } from './scenarios/sanguo';
 import { BATTLES, INITIAL_ALLIANCES, INITIAL_INFAMY, INITIAL_WARS, NATIONS, OPINIONS, SCENARIO, SEEDS, START_YEAR, END_YEAR, TRAITS, battleYear, yearLabel, type Personality } from './scenario';
 import type { World } from './world';
+import { runHistory } from './history';
 
 export const TPS = 10; // 每秒逻辑帧（1 倍速）
 export const TICKS_PER_MONTH = 30;
@@ -58,11 +60,15 @@ export type PlayerEvent =
   | { id: number; kind: 'coalition'; target: string; members: string[] }
   | { id: number; kind: 'coalitionWarn'; members: string[] }
   | { id: number; kind: 'goal'; index: number }
-  | { id: number; kind: 'ultimatum'; from: string; prov: number };
+  | { id: number; kind: 'ultimatum'; from: string; prov: number }
+  | { id: number; kind: 'history'; key: string; ask: boolean; data: { provs: number[]; claims: number[] } };
 
 export interface State {
   version: number;
   scenario: string; // 剧本 id
+  scripted?: Record<string, number>; // 剧本专属历史事件：已触发的月份，-1 表示错过
+  histNo?: string[]; // 历史事件里没照史实办的
+  lent?: number[]; // 借荆州借出的城
   seed: number; rng: number;
   tick: number; month: number;
   player: string; difficulty: Difficulty;
@@ -1353,6 +1359,55 @@ export function step(s: State, world: World, hooks: Hooks = {}) {
   if (s.tick % TICKS_PER_MONTH === 0) {
     monthly(s, world);
     checkGoals(s, world);
+    runHistory(s, world);
     hooks.ai?.(s, world, 'month');
   }
+}
+
+// ---------- 剧本专属历史事件 ----------
+
+/** 势力范围：电脑执掌的 who 此时是否该放过 target。 */
+export function sphereBlocks(s: State, who: string, target: string) {
+  if (who === s.player) return false;
+  return (SCENARIO.spheres ?? []).some((x) => x.who === who && x.target === target && allied(s, who, x.whileAlly) && s.nations[x.whileAlly]?.alive);
+}
+
+/** 借荆州能借出的城：东吴手里、能与刘备连成一片的荆州城邑；以及仍在别人手里、刘备可宣称的荆州城邑。 */
+export function lendJingTerms(s: State, world: World) {
+  const jing = JING_PROVS.map((id) => world.byId.get(id)).filter((i): i is number => i !== undefined);
+  const held = jing.filter((i) => s.provs[i].owner === 'wu' && s.provs[i].controller === 'wu');
+  const provs = cessionPlan(s, world, ['shu'], ['wu'], held).take.filter((t) => held.includes(t.prov)).map((t) => t.prov);
+  const claims = jing.filter((i) => !provs.includes(i) && s.provs[i].owner && s.provs[i].owner !== 'shu' && s.provs[i].owner !== 'wu' && !hasClaim(s, 'shu', i));
+  return { provs, claims };
+}
+
+/** 孙权借荆州予刘备：东吴手里的荆州城邑交给刘备（记作借，日后可归还），其余荆州城邑刘备得宣称。 */
+export function lendJing(s: State, world: World, provs: number[], claims: number[]) {
+  const given = provs.filter((p) => s.provs[p].owner === 'wu');
+  transferProvs(s, given, 'shu');
+  s.lent = [...(s.lent ?? []), ...given];
+  for (const p of claims) if (!hasClaim(s, 'shu', p)) s.claims.push({ by: 'shu', prov: p, ready: s.month });
+  addOpinion(s, 'shu', 'wu', 25);
+  const lent = provs.map((p) => provName(world, p)).join('、');
+  log(s, `借荆州：孙权${lent ? `将${lent}借予刘备，` : ''}表刘备领荆州牧${claims.length ? `，刘备得以名正言顺取${claims.map((p) => provName(world, p)).join('、')}` : ''}。`, 'diplo');
+  s.mapVersion++;
+}
+
+/** 你执掌东吴时拒绝借荆州：孙刘盟约破裂。 */
+export function refuseLendJing(s: State) {
+  s.alliances = s.alliances.filter(([a, b]) => !((a === 'wu' && b === 'shu') || (a === 'shu' && b === 'wu')));
+  addOpinion(s, 'shu', 'wu', -45);
+  log(s, '孙权拒借荆州，刘备大失所望，孙刘盟约破裂。', 'diplo');
+}
+
+/** 历史事件里的城邑易手：不打仗，直接交割（旧主记作 prev）。 */
+export function transferProvs(s: State, provs: number[], to: string) {
+  for (const p of provs) {
+    const pr = s.provs[p];
+    if (!pr.owner || pr.owner === to) continue;
+    dropGuard(s, p, 1);
+    pr.prev = pr.owner; pr.owner = to; pr.controller = to; pr.core = false; pr.ownedSince = s.month;
+    s.attacks = s.attacks.filter((a) => a.target !== p);
+  }
+  s.mapVersion++;
 }

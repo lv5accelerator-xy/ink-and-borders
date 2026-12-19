@@ -10,6 +10,7 @@ import {
 } from './sim';
 import { formatTroops } from './render';
 import { GOALS, rewardText, type GoalDef } from './goals';
+import { histDef, historySeen, historyTotal, resolveHistory } from './history';
 import type { World } from './world';
 
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -293,7 +294,8 @@ export class UI {
       <li><b>最后通牒：</b>电脑要打你之前，会先要你割一座边城。割了换两年停战，不割就立即开战。</li>
       <li><b>历史目标：</b>每个势力有三条历史目标，左栏「目标」看进度，达成有金钱、稳定、援兵、国力或降恶名的奖励。</li>
       <li><b>国策代价：</b>国策有好处也有代价，比如商鞅变法收入少一成，开局选国时看清楚。</li>
-      <li><b>存档与史册：</b>☰ 菜单里有三个手动存档位，开局画面可以读取；史册记下本局触发过的经典战役。</li>
+      <li><b>存档与史册：</b>☰ 菜单里有三个手动存档位，开局画面可以读取；史册记下本局触发过的经典战役和史事。</li>
+      <li><b>史事：</b>到了史实年份、形势也对得上时，会发生借荆州、窃符救赵这类历史事件。轮到你执掌的一方拍板时，会先问你。</li>
       <li><b>剧本：</b>开局画面可选战国、楚汉、三国、隋末四个剧本，城邑、势力和经典战役各不相同。</li>
       <li><b>胜利：</b>据有天下六成之地，或尽灭其余群雄。到${yearLabel(END_YEAR)}年仍未一统，则以疆域论高下。获胜后可以选「继续征战」，不再计年限，一直打到灭尽所有国家（连同小国）为止。</li>
       <li><b>快捷键：</b>空格暂停，1–5 调速度，滚轮缩放，拖动平移。</li>
@@ -598,9 +600,12 @@ export class UI {
       return `<li><div class="row"><b>${esc(title)}</b><small class="muted">${r.month >= 0 ? `${dateLabel(r.month)} · ` : ''}${r.by && s.nations[r.by] ? `${nm(s, r.by)}据有` : ''}${esc(g.name)}</small></div><p>${esc(text)}</p></li>`;
     }).join('');
     const total = Object.keys(BATTLES).length;
+    const hist = historySeen(s);
     this.modal.className = 'show';
     this.modal.innerHTML = `<div class="dialog chronicle"><h2>史册</h2><p class="muted small">本局已见 ${rows.length} / ${total} 处经典战役。攻下古战场所在城邑，或到了战役年份在那里交战易手，就会记入史册。</p>
       ${items ? `<ol>${items}</ol>` : '<p>还没有记入史册的战役。</p>'}
+      <h3>史事</h3><p class="muted small">本局已发生 ${hist.length} / ${historyTotal(s.scenario)} 件史事。到了史实年份、形势也对得上时才会发生。</p>
+      ${hist.length ? `<ol>${hist.map((h) => `<li><div class="row"><b>${esc(h.def.title)}</b><small class="muted">${dateLabel(h.month)}${h.declined ? ' · 未照史实' : ''}</small></div><p>${esc(h.declined ? h.def.ask : h.def.told)}</p></li>`).join('')}</ol>` : '<p>还没有发生史事。</p>'}
       <div class="actions"><button class="btn" data-a="menu-back">返回菜单</button><button class="btn primary" data-a="close-modal">好</button></div></div>`;
   }
 
@@ -769,6 +774,23 @@ export class UI {
         body = `<h2>${head}下最后通牒</h2><p>要你割让<b>${esc(g.name)}</b>，否则即刻宣战。</p><p class="muted">割让可换两年停战，稳定 -4；拒绝则对方立即宣战。对方兵力约 ${formatTroops(from!.troops)}，你约 ${formatTroops(s.nations[s.player].troops)}。</p>`;
         actions = `<button class="btn danger" data-a="ev-no">拒绝</button><button class="btn primary" data-a="ev-yes">割让</button>`; break;
       }
+      case 'history': {
+        const def = histDef(e.key);
+        if (!def) { body = '<h2>史事</h2>'; actions = `<button class="btn primary" data-a="ev-ok">好</button>`; break; }
+        const list = (xs: number[]) => xs.map((p) => esc(w.provs[p].name)).join('、');
+        const extra = e.key === 'lendJing'
+          ? `${e.data.provs.length ? `<p>借出：<b>${list(e.data.provs)}</b>（记作借，日后可归还东吴）。</p>` : ''}${e.data.claims.length ? `<p>刘备得以名正言顺取：${list(e.data.claims)}（立即有宣称）。</p>` : ''}`
+          : e.key === 'xiangShui' && e.data.claims.length ? `<p>借来的城：${list(e.data.claims)}${e.data.provs.length < e.data.claims.length ? `（能连成一片还回的：${list(e.data.provs) || '无'}）` : ''}。</p>` : '';
+        const when = `<p class="muted">${esc(dateLabel(s.month))} · 史事</p>`;
+        if (e.ask) {
+          body = `<h2>${esc(def.title)}</h2>${when}<p>${esc(def.ask)}</p>${extra}<p class="muted">${esc(def.hint)}</p>`;
+          actions = `<button class="btn" data-a="ev-no">${esc(def.noLabel)}</button><button class="btn primary" data-a="ev-yes">${esc(def.yesLabel)}</button>`;
+        } else {
+          body = `<h2>${esc(def.title)}</h2>${when}<p>${esc(def.told)}</p>${extra}<p class="muted">${esc(def.hint)}</p>`;
+          actions = `<button class="btn primary" data-a="ev-ok">好</button>`;
+        }
+        break;
+      }
       case 'coalitionWarn':
         body = `<h2>合纵之师厉兵秣马</h2><p>${e.members.map((m) => chip(s.nations[m].color) + nm(s, m)).join('、')}兵力已足，恶名再涨到 ${COALITION_STRIKE} 便要共伐你。</p><p class="muted">现在恶名 ${Math.round(s.nations[s.player].infamy)}。可以暂缓扩张、给他们赠礼，或归还新得的城邑。</p>`;
         actions = `<button class="btn" data-a="infamy">看恶名形势</button><button class="btn primary" data-a="ev-ok">知道了</button>`; break;
@@ -793,6 +815,7 @@ export class UI {
     if (!yes) {
       if (e.kind === 'callToArms' && war) refuseCall(s, war, s.player, e.from);
       if (e.kind === 'ultimatum' && s.nations[e.from].alive && !atWar(s, e.from, s.player)) { declareWar(s, w, e.from, s.player); this.sig = ''; }
+      if (e.kind === 'history' && e.ask) { resolveHistory(s, w, e.key, e.data, false); this.sig = ''; }
       return;
     }
     switch (e.kind) {
@@ -802,6 +825,7 @@ export class UI {
       case 'allianceOffer': makeAlliance(s, s.player, e.from); break;
       case 'callToArms': if (war) joinWar(s, war, s.player, e.side); break;
       case 'ultimatum': cedeProv(s, w, e.from, e.prov); break;
+      case 'history': if (e.ask) resolveHistory(s, w, e.key, e.data, true); break;
     }
     this.sig = '';
   }

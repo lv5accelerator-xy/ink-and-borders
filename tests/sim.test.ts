@@ -1,8 +1,9 @@
+import { HISTORY, runHistory, resolveHistory } from '../src/history';
 import { describe, expect, test } from 'vitest';
 import { buildWorld } from '../src/world';
-import { newGame, step, applyPeace, joinWar, refuseCall, TICKS_PER_MONTH, realmShare, reinforce, recallGuard, launchAttack, rivalsOf, guardCap, troopCap, troopRegen, graceMult, STALL_TICKS, CREEP_TICKS, defenseOf, guardTotal, traitOf, attackMult, lootOf, momentumOf, continueConquest, remainingRivals, declareWar, inviteAlly, goalProgress, ultimatumTarget, cedeProv, truceUntil, returnCity, cessionPlan, monthlyIncome, wouldSplit, coalitionThreat, sideOf, upgradeTech, techCost, TECH_MAX, type State } from '../src/sim';
+import { newGame, step, applyPeace, joinWar, refuseCall, TICKS_PER_MONTH, realmShare, reinforce, recallGuard, launchAttack, rivalsOf, guardCap, troopCap, troopRegen, graceMult, STALL_TICKS, CREEP_TICKS, defenseOf, guardTotal, traitOf, attackMult, lootOf, momentumOf, continueConquest, remainingRivals, declareWar, inviteAlly, goalProgress, ultimatumTarget, cedeProv, truceUntil, returnCity, atWar, hasClaim, lendJingTerms, lendJing, sphereBlocks, cessionPlan, monthlyIncome, wouldSplit, coalitionThreat, sideOf, upgradeTech, techCost, TECH_MAX, type State } from '../src/sim';
 import { runAI } from '../src/ai';
-import { SCENARIOS, setScenario, battleYear } from '../src/scenario';
+import { SCENARIOS, NATIONS, setScenario, battleYear } from '../src/scenario';
 import { battleState } from '../src/sim';
 
 const world = buildWorld();
@@ -600,5 +601,149 @@ describe('upkeep', () => {
     } finally {
       setScenario('warring');
     }
+  });
+});
+
+describe('borrowing Jingzhou (赤壁)', () => {
+  const run = (s: State, w: ReturnType<typeof buildWorld>, months: number) => {
+    for (let t = 0; t < months * TICKS_PER_MONTH; t++) {
+      for (const e of s.events.splice(0)) void e;
+      step(s, w, { ai: runAI });
+      if (s.ended) s.ended = null;
+    }
+  };
+
+  test('Wu leaves 荆南 to Liu Bei while they are allied', () => {
+    setScenario('sanguo');
+    try {
+      const w = buildWorld();
+      const s = newGame(w, 'wei', 'normal', 5);
+      expect(sphereBlocks(s, 'wu', 'jingnan')).toBe(true);
+      s.alliances = [];
+      expect(sphereBlocks(s, 'wu', 'jingnan')).toBe(false);
+    } finally { setScenario('warring'); }
+  });
+
+  test('Wu lends the Jingzhou cities it holds and Liu Bei gets claims on the rest', () => {
+    setScenario('sanguo');
+    try {
+      const w = buildWorld();
+      const s = newGame(w, 'wei', 'normal', 5);
+      const jl = w.byId.get('jiangling')!;
+      s.provs[jl].owner = 'wu'; s.provs[jl].controller = 'wu';
+      const terms = lendJingTerms(s, w);
+      expect(terms.provs).toContain(jl);
+      lendJing(s, w, terms.provs, terms.claims);
+      expect(s.provs[jl].owner).toBe('shu');
+      expect(s.provs[jl].prev).toBe('wu');
+      const cs = w.byId.get('changsha')!;
+      expect(s.claims.some((c) => c.by === 'shu' && c.prov === cs)).toBe(true);
+    } finally { setScenario('warring'); }
+  });
+
+  test('the event fires once around 210 when the alliance holds', () => {
+    setScenario('sanguo');
+    try {
+      const w = buildWorld();
+      const s = newGame(w, 'wei', 'normal', 9);
+      run(s, w, 30);
+      const fired = s.scripted?.lendJing;
+      if (s.alliances.some(([a, b]) => (a === 'wu' && b === 'shu') || (a === 'shu' && b === 'wu'))) expect(fired).toBeGreaterThanOrEqual(20);
+      expect(s.log.filter((l) => l.text.startsWith('借荆州')).length).toBeLessThanOrEqual(1);
+    } finally { setScenario('warring'); }
+  });
+
+  test('as Sun Quan you are asked first', () => {
+    setScenario('sanguo');
+    try {
+      const w = buildWorld();
+      const s = newGame(w, 'wu', 'normal', 9);
+      s.month = 19;
+      for (let t = 0; t < TICKS_PER_MONTH * 2 && !s.events.some((e) => e.kind === 'history' && e.key === 'lendJing'); t++) {
+        s.events = s.events.filter((e) => e.kind === 'history' && e.key === 'lendJing');
+        step(s, w);
+      }
+      expect(s.events.some((e) => e.kind === 'history' && e.key === 'lendJing' && e.ask)).toBe(true);
+    } finally { setScenario('warring'); }
+  });
+});
+
+describe('historical events', () => {
+  test('every event has a unique key, a known decider and a sane window', () => {
+    const keys = new Set<string>();
+    for (const h of HISTORY) {
+      expect(keys.has(h.key)).toBe(false); keys.add(h.key);
+      expect(h.from).toBeLessThan(h.until);
+      setScenario(h.scenario);
+      expect(NATIONS.some((n) => n.id === h.who)).toBe(true);
+      for (const id of h.notify) expect(NATIONS.some((n) => n.id === id)).toBe(true);
+    }
+    setScenario('warring');
+    for (const sc of ['warring', 'chuhan', 'sanguo', 'suimo']) expect(HISTORY.filter((h) => h.scenario === sc).length).toBeGreaterThanOrEqual(3);
+  });
+
+  test('为义帝发丧 sends Han against Chu with a claim on 彭城', () => {
+    setScenario('chuhan');
+    try {
+      const w = buildWorld();
+      const s = newGame(w, 'han', 'normal', 3);
+      s.month = 10;
+      runHistory(s, w);
+      const ev = s.events.find((e) => e.kind === 'history' && e.key === 'yiDi');
+      expect(ev && ev.kind === 'history' && ev.ask).toBe(true);
+      if (ev && ev.kind === 'history') resolveHistory(s, w, ev.key, ev.data, true);
+      expect(atWar(s, 'han', 'chu')).toBe(true);
+      expect(hasClaim(s, 'han', w.byId.get('pengcheng')!)).toBe(true);
+      expect(s.scripted?.yiDi).toBe(10);
+    } finally { setScenario('warring'); }
+  });
+
+  test('an AI decider follows history and the other side is told', () => {
+    setScenario('sanguo');
+    try {
+      const w = buildWorld();
+      const s = newGame(w, 'jingnan', 'normal', 3);
+      s.month = 8;
+      s.wars = s.wars.filter((x) => !(x.att.includes('shu') || x.def.includes('shu')) || !(x.att.includes('jingnan') || x.def.includes('jingnan')));
+      runHistory(s, w);
+      expect(atWar(s, 'shu', 'jingnan')).toBe(true);
+      expect(s.provs.filter((p, i) => p.owner === 'jingnan' && hasClaim(s, 'shu', i)).length).toBeGreaterThan(0);
+      expect(s.events.some((e) => e.kind === 'history')).toBe(false); // 荆南不在通知名单里
+    } finally { setScenario('warring'); }
+  });
+
+  test('湘水划界 asks Liu Bei to return what was lent', () => {
+    setScenario('sanguo');
+    try {
+      const w = buildWorld();
+      const s = newGame(w, 'shu', 'normal', 5);
+      const jl = w.byId.get('jiangling')!;
+      s.provs[jl].owner = 'wu'; s.provs[jl].controller = 'wu';
+      lendJing(s, w, [jl], []);
+      expect(s.lent).toContain(jl);
+      s.provs[jl].core = true; // 借来多年已化为本土，仍算借地
+      s.scripted = { lendJing: 20 };
+      s.month = 84;
+      runHistory(s, w);
+      const ev = s.events.find((e) => e.kind === 'history' && e.key === 'xiangShui');
+      expect(ev && ev.kind === 'history' && ev.ask).toBe(true);
+      if (!ev || ev.kind !== 'history') return;
+      expect(ev.data.claims).toContain(jl);
+      resolveHistory(s, w, ev.key, ev.data, true);
+      for (const p of ev.data.provs) expect(s.provs[p].owner).toBe('wu');
+      // 不能连成一片的借地留在刘备手里，免得出飞地
+      for (const p of ev.data.claims.filter((x) => !ev.data.provs.includes(x))) expect(s.provs[p].owner).toBe('shu');
+    } finally { setScenario('warring'); }
+  });
+
+  test('events past their window are marked missed', () => {
+    setScenario('suimo');
+    try {
+      const w = buildWorld();
+      const s = newGame(w, 'tang', 'normal', 5);
+      s.month = 40;
+      runHistory(s, w);
+      expect(s.scripted?.jiangdu).toBe(-1);
+    } finally { setScenario('warring'); }
   });
 });

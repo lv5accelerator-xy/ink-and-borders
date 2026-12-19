@@ -181,4 +181,9 @@ export const SANGUO: ScenarioDef = {
   // 赤壁之战开局已相持多时：僵持下去半年左右便会议和，如同曹操北还
   wars: [{ att: ['wei'], def: ['wu', 'shu'], name: '赤壁之战', start: -18 }],
   alliances: [['wu', 'shu']],
+  // 荆南四郡是刘备的：孙刘结盟期间东吴不抢，留给刘备南征
+  spheres: [{ who: 'wu', target: 'jingnan', whileAlly: 'shu' }],
 };
+
+/** 借荆州：南郡三城与荆南四郡 */
+export const JING_PROVS = ['jiangling', 'dangyang', 'yiling', 'changsha', 'wuling', 'lingling', 'guiyang'];

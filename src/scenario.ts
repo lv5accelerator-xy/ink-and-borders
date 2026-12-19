@@ -58,6 +58,8 @@ export interface ScenarioDef {
   infamy: Record<string, number>;
   wars: { att: string[]; def: string[]; name: string; start?: number }[]; // start：开战月份，负数表示开局前已打了几个月
   alliances: [string, string][];
+  /** 势力范围：电脑执掌的 who 与 whileAlly 结盟期间，不对 target 用兵（如孙刘联盟时东吴不取荆南） */
+  spheres?: { who: string; target: string; whileAlly: string }[];
 }
 
 export const SCENARIOS: ScenarioDef[] = [WARRING, CHUHAN, SANGUO, SUIMO];
