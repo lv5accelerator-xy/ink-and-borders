@@ -12,7 +12,7 @@ export const SANGUO: ScenarioDef = {
   opening: '曹操率大军南下，刘琮举荆州而降；孙权、刘备结盟，与曹军对峙于赤壁。',
   nations: [
     { id: 'wei', name: '魏', full: '曹操', color: '#2e4a7d', capital: 'ye', ai: 'opp', minor: false,
-      strength: 0.55, blurb: '挟天子以令诸侯，已平袁绍、定乌桓，又得荆州北部。北方尽在掌中，只差渡江一战。' },
+      strength: 0.48, blurb: '挟天子以令诸侯，已平袁绍、定乌桓，又得荆州北部。北方尽在掌中，只差渡江一战。' },
     { id: 'wu', name: '吴', full: '孙权', color: '#c0392b', capital: 'wu', ai: 'opp', minor: false,
       strength: 1.2, blurb: '据江东三世，长江天险在前，周瑜、鲁肃力主抗曹。' },
     { id: 'shu', name: '刘', full: '刘备', color: '#3f8f4a', capital: 'xiakou', ai: 'exp', minor: false,
@@ -29,23 +29,23 @@ export const SANGUO: ScenarioDef = {
   traits: {
     wei: {
       name: '挟天子以令诸侯',
-      lines: ['扩张恶名少四成', '攻城快一成半', '敌国盟友更不敢来援'],
-      attack: 1.15, infamy: 0.6, coreMonths: 18, allyWill: -25, defense: 1,
+      lines: ['扩张恶名少四成', '攻城快一成半', '敌国盟友更不敢来援', '代价：北方连年征战，兵力回复慢一成'],
+      attack: 1.15, infamy: 0.6, coreMonths: 18, allyWill: -25, defense: 1, regen: 0.9,
     },
     wu: {
       name: '长江天险',
-      lines: ['守城强四成'],
-      attack: 1, infamy: 1, coreMonths: 24, allyWill: 0, defense: 1.4,
+      lines: ['守城强四成', '代价：水军耗费，收入少一成'],
+      attack: 1, infamy: 1, coreMonths: 24, allyWill: 0, defense: 1.4, income: 0.9,
     },
     shu: {
       name: '仁德',
-      lines: ['攻城快三成', '扩张恶名少一半', '新地一年化为本土'],
-      attack: 1.3, infamy: 0.5, coreMonths: 12, allyWill: 0, defense: 1,
+      lines: ['攻城快三成', '扩张恶名少一半', '新地一年化为本土', '代价：携民而行，兵力回复慢一成'],
+      attack: 1.3, infamy: 0.5, coreMonths: 12, allyWill: 0, defense: 1, regen: 0.9,
     },
     liang: {
       name: '西凉铁骑',
-      lines: ['攻城快三成五'],
-      attack: 1.35, infamy: 1, coreMonths: 24, allyWill: 0, defense: 1,
+      lines: ['攻城快三成五', '代价：羌胡杂处，扩张恶名多一成'],
+      attack: 1.35, infamy: 1.1, coreMonths: 24, allyWill: 0, defense: 1,
     },
   },
   seeds: [

@@ -33,6 +33,10 @@ export interface Trait {
   coreMonths: number;  // 新得之地化为本土所需月数
   allyWill: number;    // 被它攻打的国家，其盟友出兵援救的意愿修正（负数为更不愿来）
   defense: number;     // 守城倍数
+  // 代价（取舍型国策）：默认 1
+  income?: number;     // 收入倍数
+  cap?: number;        // 兵力上限倍数
+  regen?: number;      // 兵力回复倍数
 }
 
 // [id, 名称, 经度, 纬度, 归属（null 为蛮荒）, 发展度]

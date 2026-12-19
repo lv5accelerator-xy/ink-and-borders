@@ -38,12 +38,12 @@ export const CHUHAN: ScenarioDef = {
   traits: {
     han: {
       name: '约法三章',
-      lines: ['攻城快两成半', '扩张恶名少四成', '新地一年化为本土', '敌国盟友更不敢来援'],
-      attack: 1.25, infamy: 0.6, coreMonths: 12, allyWill: -15, defense: 1,
+      lines: ['攻城快两成半', '扩张恶名少四成', '敌国盟友更不敢来援', '代价：关中初定，新地两年才化为本土'],
+      attack: 1.25, infamy: 0.6, coreMonths: 24, allyWill: -15, defense: 1,
     },
     chu: {
       name: '破釜沉舟',
-      lines: ['攻城快四成', '但扩张恶名多两成'],
+      lines: ['攻城快四成', '代价：扩张恶名多两成'],
       attack: 1.4, infamy: 1.2, coreMonths: 24, allyWill: 0, defense: 1,
     },
   },

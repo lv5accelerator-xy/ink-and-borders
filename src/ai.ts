@@ -1,6 +1,6 @@
 // 电脑对手：每 10 帧决定进攻，每月决定建造、外交、宣战与议和。
 import {
-  type State, type War, type Building, COST, TECH_IDS, TECH_MAX, techCost, techLevel, upgradeTech, alliesOf, allied, allianceAcceptance, applyPeace, atWar, build,
+  type State, type War, type Building, COST, ultimatumTarget, realmShare, TECH_IDS, TECH_MAX, techCost, techLevel, upgradeTech, alliesOf, allied, allianceAcceptance, applyPeace, atWar, build,
   buildCost, canAttack, declareWar, defenseOf, enemiesOf, fabricateClaim, hasClaim, claimPending, launchAttack,
   makeAlliance, neighbors, ownedDev, peaceAcceptable, peaceCost, provinceCost, rand, sideOf, troopCap,
   truceUntil, warScore, warsOf, monthlyIncome, recruit, reinforce, recallGuard, incomingAttacks,
@@ -106,7 +106,8 @@ function economy(s: State, world: World, id: string) {
   border.sort((a, b) => b[0].dev - a[0].dev);
   if (tryBuild('fort', border.find(([p]) => !p.fort))) return;
   // 太平时有余财，升级国力（先补最低的一项）
-  if (!enemies.size && rand(s) < 0.3) {
+  // 大国不升级，免得强者愈强；国力是给中小国家追赶用的
+  if (!enemies.size && rand(s) < 0.3 && realmShare(s, world, id) < 0.25) {
     const t = TECH_IDS.slice().sort((x, y) => techLevel(s, id, x) - techLevel(s, id, y))[0];
     if (techLevel(s, id, t) < TECH_MAX && n.gold - techCost(s, id, t) >= 150) { upgradeTech(s, id, t); return; }
   }
@@ -159,6 +160,15 @@ function diplomacy(s: State, world: World, id: string) {
     && world.provs[i].neighbors.some((x) => s.provs[x].owner === id));
   const claimed = claimable.some(([, i]) => hasClaim(s, id, i));
   if (claimed || n.ai === 'exp' && rand(s) < 0.15) {
+    // 对玩家先下最后通牒：割一座边城，否则宣战（一年内不重复）
+    if (target === s.player && (n.ultimatumAt ?? -99) + 12 <= s.month && !s.events.some((e) => e.kind === 'ultimatum')) {
+      const prov = ultimatumTarget(s, world, id);
+      if (prov !== undefined) {
+        n.ultimatumAt = s.month;
+        s.events.push({ id: s.nextId++, kind: 'ultimatum', from: id, prov });
+        return;
+      }
+    }
     declareWar(s, world, id, target);
     return;
   }

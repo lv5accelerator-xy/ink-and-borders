@@ -2,7 +2,7 @@
 import { runAI } from './ai';
 import { AudioEvents, GameAudio } from './audio';
 import { Renderer } from './render';
-import { clearSave, loadGame, loadSettings, saveGame, saveMeta, storeSettings } from './save';
+import { clearSave, listSaves, loadGame, loadSettings, saveGame, saveMeta, storeSettings } from './save';
 import { TPS, step, type Difficulty, type State } from './sim';
 import { newGame as createGame } from './sim';
 import { UI, type UIHost } from './ui';
@@ -78,9 +78,9 @@ const host: UIHost = {
     saveGame(state);
     start(true);
   },
-  continueGame() {
-    state = loadGame();
-    if (!state) { ui.toast('存档读取失败。', 'bad'); clearSave(); ui.showMenu(); return; }
+  continueGame(slot = 0) {
+    state = loadGame(slot);
+    if (!state) { ui.toast('存档读取失败。', 'bad'); if (!slot) clearSave(); ui.showMenu(); return; }
     useWorld(state.scenario);
     state.defendRatio = host.defendOn ? host.defendRatio : 0;
     host.selected = state.nations[state.player].capital;
@@ -88,7 +88,8 @@ const host: UIHost = {
     start();
   },
   hasSave: () => saveMeta(),
-  save: () => (state ? saveGame(state) : false),
+  save: (slot = 0) => (state ? saveGame(state, slot) : false),
+  saves: () => listSaves(),
   quitToMenu() {
     if (state && !state.ended) saveGame(state);
     state = null; host.selected = -1; host.speed = 0; gameAudio.showMenu(); audioEvents.reset();

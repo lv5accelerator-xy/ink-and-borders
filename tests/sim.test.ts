@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { buildWorld } from '../src/world';
-import { newGame, step, applyPeace, joinWar, refuseCall, TICKS_PER_MONTH, realmShare, reinforce, recallGuard, launchAttack, rivalsOf, guardCap, troopCap, troopRegen, graceMult, STALL_TICKS, CREEP_TICKS, defenseOf, guardTotal, traitOf, attackMult, lootOf, momentumOf, continueConquest, remainingRivals, declareWar, inviteAlly, upgradeTech, techCost, TECH_MAX, type State } from '../src/sim';
+import { newGame, step, applyPeace, joinWar, refuseCall, TICKS_PER_MONTH, realmShare, reinforce, recallGuard, launchAttack, rivalsOf, guardCap, troopCap, troopRegen, graceMult, STALL_TICKS, CREEP_TICKS, defenseOf, guardTotal, traitOf, attackMult, lootOf, momentumOf, continueConquest, remainingRivals, declareWar, inviteAlly, goalProgress, ultimatumTarget, cedeProv, truceUntil, returnCity, coalitionThreat, sideOf, upgradeTech, techCost, TECH_MAX, type State } from '../src/sim';
 import { runAI } from '../src/ai';
 import { SCENARIOS, setScenario, battleYear } from '../src/scenario';
 import { battleState } from '../src/sim';
@@ -452,5 +452,78 @@ describe('allied leader makes peace', () => {
     expect(s.wars.some((x) => (x.att.includes('wu') && x.def.includes('wei')) || (x.def.includes('wu') && x.att.includes('wei')))).toBe(false);
     expect(s.attacks.includes(atk)).toBe(true);
     setScenario('warring');
+  });
+});
+
+describe('infamy tools', () => {
+  test('returning a ceded city refunds infamy and pleases the old owner', () => {
+    const s = newGame(world, 'qin', 'normal', 6);
+    const war = s.wars.find((x) => x.att.includes('qin') || x.def.includes('qin'))!;
+    const zhaoCity = s.provs.map((_, i) => i).find((i) => s.provs[i].owner === 'zhao' && s.nations.zhao.capital !== i && world.provs[i].neighbors.some((n) => s.provs[n].owner === 'qin'))!;
+    s.provs[zhaoCity].controller = 'qin';
+    applyPeace(s, world, war, sideOf(war, 'qin')!, [zhaoCity], false);
+    expect(s.provs[zhaoCity].owner).toBe('qin');
+    expect(s.provs[zhaoCity].prev).toBe('zhao');
+    const inf = s.nations.qin.infamy, op = s.opinion.zhao.qin;
+    const r = returnCity(s, world, 'qin', zhaoCity);
+    expect(r.ok).toBe(true);
+    expect(s.provs[zhaoCity].owner).toBe('zhao');
+    expect(s.nations.qin.infamy).toBeLessThan(inf);
+    expect(s.opinion.zhao.qin).toBeGreaterThan(op);
+  });
+
+  test('a strong coalition warns before it strikes', () => {
+    const s = newGame(world, 'qin', 'normal', 6);
+    s.wars = [];
+    s.nations.qin.infamy = 64;
+    s.nations.qin.troops = 1000;
+    for (const o of ['zhao', 'chu', 'wei', 'han']) { s.opinion[o].qin = -80; s.nations[o].troops = 20000; }
+    s.coalitions.qin = ['zhao', 'chu', 'wei', 'han'];
+    expect(coalitionThreat(s, 'qin').strong).toBe(true);
+    for (let t = 0; t < TICKS_PER_MONTH * 2 && !s.events.some((e) => e.kind === 'coalitionWarn'); t++) step(s, world);
+    expect(s.events.some((e) => e.kind === 'coalitionWarn')).toBe(true);
+    expect(s.wars.some((w) => w.name.startsWith('合纵'))).toBe(false);
+  });
+});
+
+describe('historical goals', () => {
+  test('every playable nation has three goals, none already met at the start', () => {
+    for (const sc of SCENARIOS) {
+      setScenario(sc.id);
+      const w = buildWorld();
+      for (const n of sc.nations.filter((x) => !x.minor)) {
+        const s = newGame(w, n.id, 'normal', 2);
+        expect(s.goals?.length, `${sc.id}:${n.id}`).toBe(3);
+        for (const g of s.goals!) {
+          if (g.take) for (const id of g.take) expect(w.byId.has(id), `${sc.id}:${n.id}:${id}`).toBe(true);
+          expect(goalProgress(s, w, g).done, `${sc.id}:${n.id}:${g.title}`).toBe(false);
+        }
+      }
+    }
+    setScenario('warring');
+  });
+
+  test('taking the target city pays the reward once', () => {
+    const s = newGame(world, 'qin', 'normal', 3);
+    const hd = world.byId.get('handan')!;
+    const gold = s.nations.qin.gold;
+    s.provs[hd].controller = 'qin';
+    for (let t = 0; t < TICKS_PER_MONTH + 1; t++) step(s, world);
+    expect(s.goals![0].done).toBe(true);
+    expect(s.events.some((e) => e.kind === 'goal')).toBe(true);
+    expect(s.nations.qin.gold).toBeGreaterThan(gold + 150);
+  });
+});
+
+describe('ultimatum', () => {
+  test('ceding a border city buys a two-year truce', () => {
+    const s = newGame(world, 'han', 'normal', 3);
+    s.wars = [];
+    const p = ultimatumTarget(s, world, 'qin')!;
+    expect(p).toBeDefined();
+    expect(s.provs[p].owner).toBe('han');
+    cedeProv(s, world, 'qin', p);
+    expect(s.provs[p].owner).toBe('qin');
+    expect(truceUntil(s, 'qin', 'han')).toBeGreaterThan(s.month + 20);
   });
 });

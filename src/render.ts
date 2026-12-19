@@ -29,6 +29,7 @@ export class Renderer {
   private orders = new Map<number, { key: string; order: Int32Array }>();
   private labels: { id: string; x: number; y: number; size: number }[] = [];
   private labelVersion = -1;
+  private front: { key: string; pts: Float32Array } = { key: '', pts: new Float32Array(0) };
   cam: Camera = { x: 0, y: 0, zoom: 1 };
   dpr = 1;
 
@@ -241,10 +242,66 @@ export class Renderer {
     ctx.imageSmoothingEnabled = true;
 
     this.drawRivers(ctx);
+    this.drawFront(ctx, s);
     if (this.labelVersion !== s.mapVersion) { this.computeLabels(s); this.labelVersion = s.mapVersion; }
     this.drawNationLabels(ctx, s);
     this.drawCities(ctx, s);
     this.drawAttacks(ctx, s, now);
+  }
+
+  /** 前线：玩家与交战国接壤的边界，按格子边算出，再等距取点。 */
+  private frontPoints(s: State) {
+    const enemies = new Set(warsOf(s, s.player).flatMap((w) => (w.att.includes(s.player) ? w.def : w.att)));
+    const key = `${s.mapVersion}:${s.player}:${[...enemies].sort().join(',')}`;
+    if (this.front.key === key) return this.front.pts;
+    const { W, H, cellProv } = this.world;
+    const ctrl = (c: number) => { const p = cellProv[c]; return p < 0 ? null : s.provs[p].controller; };
+    const raw: number[] = [];
+    if (enemies.size) {
+      const mine = (c: number) => ctrl(c) === s.player;
+      const foe = (c: number) => { const o = ctrl(c); return !!o && enemies.has(o); };
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const c = y * W + x;
+        if (x + 1 < W && ((mine(c) && foe(c + 1)) || (foe(c) && mine(c + 1)))) raw.push((x + 1) * S, (y + 0.5) * S);
+        if (y + 1 < H && ((mine(c) && foe(c + W)) || (foe(c) && mine(c + W)))) raw.push((x + 0.5) * S, (y + 1) * S);
+      }
+    }
+    // 等距取点：相邻两个 ✕ 至少隔 GAP 像素
+    const GAP = 11, cell = GAP, grid = new Map<number, number[]>();
+    const out: number[] = [];
+    for (let i = 0; i < raw.length; i += 2) {
+      const x = raw[i], y = raw[i + 1], gx = Math.floor(x / cell), gy = Math.floor(y / cell);
+      let ok = true;
+      for (let dy = -1; dy <= 1 && ok; dy++) for (let dx = -1; dx <= 1 && ok; dx++) {
+        const b = grid.get((gy + dy) * 100000 + gx + dx);
+        if (b) for (let j = 0; j < b.length; j += 2) if ((b[j] - x) ** 2 + (b[j + 1] - y) ** 2 < GAP * GAP) { ok = false; break; }
+      }
+      if (!ok) continue;
+      out.push(x, y);
+      const k = gy * 100000 + gx;
+      (grid.get(k) ?? grid.set(k, []).get(k)!).push(x, y);
+    }
+    this.front = { key, pts: new Float32Array(out) };
+    return this.front.pts;
+  }
+
+  private drawFront(ctx: CanvasRenderingContext2D, s: State) {
+    const pts = this.frontPoints(s);
+    if (!pts.length) return;
+    const z = this.cam.zoom;
+    const h = Math.max(1.6, Math.min(4.2, 6 / z)); // ✕ 的半边长，屏幕上大致不变
+    ctx.lineCap = 'round';
+    for (const pass of [0, 1]) {
+      ctx.strokeStyle = pass ? 'rgba(214, 38, 30, 0.95)' : 'rgba(40, 8, 4, 0.75)';
+      ctx.lineWidth = (pass ? 1.6 : 3) / Math.max(0.6, z * 0.75);
+      ctx.beginPath();
+      for (let i = 0; i < pts.length; i += 2) {
+        const x = pts[i], y = pts[i + 1];
+        ctx.moveTo(x - h, y - h); ctx.lineTo(x + h, y + h);
+        ctx.moveTo(x + h, y - h); ctx.lineTo(x - h, y + h);
+      }
+      ctx.stroke();
+    }
   }
 
   private drawRivers(ctx: CanvasRenderingContext2D) {

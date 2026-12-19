@@ -31,8 +31,8 @@ export const WARRING: ScenarioDef = {
   traits: {
     qin: {
       name: '商鞅变法',
-      lines: ['攻城快三成', '扩张恶名少四成', '新地一年化为本土', '敌国盟友更不敢来援'],
-      attack: 1.3, infamy: 0.6, coreMonths: 12, allyWill: -30, defense: 1,
+      lines: ['攻城快三成', '扩张恶名少四成', '新地一年化为本土', '敌国盟友更不敢来援', '代价：严刑峻法，收入少一成'],
+      attack: 1.3, infamy: 0.6, coreMonths: 12, allyWill: -30, defense: 1, income: 0.9,
     },
   },
   seeds: [

@@ -34,23 +34,23 @@ export const SUIMO: ScenarioDef = {
   traits: {
     tang: {
       name: '天策上将',
-      lines: ['攻城快三成', '新地一年化为本土', '扩张恶名少三成'],
-      attack: 1.3, infamy: 0.7, coreMonths: 12, allyWill: 0, defense: 1,
+      lines: ['攻城快三成', '新地一年化为本土', '扩张恶名少三成', '代价：倾巢而出，守城弱一成'],
+      attack: 1.3, infamy: 0.7, coreMonths: 12, allyWill: 0, defense: 0.9,
     },
     sui: {
       name: '东都坚城',
-      lines: ['守城强四成'],
-      attack: 1, infamy: 1, coreMonths: 24, allyWill: 0, defense: 1.4,
+      lines: ['守城强四成', '代价：困守东都，攻城慢一成半'],
+      attack: 0.85, infamy: 1, coreMonths: 24, allyWill: 0, defense: 1.4,
     },
     wagang: {
       name: '开仓放粮',
-      lines: ['扩张恶名少四成', '新地一年化为本土'],
-      attack: 1, infamy: 0.6, coreMonths: 12, allyWill: 0, defense: 1,
+      lines: ['扩张恶名少四成', '新地一年化为本土', '代价：开仓济民，收入少一成半'],
+      attack: 1, infamy: 0.6, coreMonths: 12, allyWill: 0, defense: 1, income: 0.85,
     },
     xia: {
       name: '宽仁得众',
-      lines: ['扩张恶名少一半', '敌国盟友更不敢来援'],
-      attack: 1, infamy: 0.5, coreMonths: 18, allyWill: -20, defense: 1,
+      lines: ['扩张恶名少一半', '敌国盟友更不敢来援', '代价：不忍苛民，攻城慢一成'],
+      attack: 0.9, infamy: 0.5, coreMonths: 18, allyWill: -20, defense: 1,
     },
   },
   seeds: [
