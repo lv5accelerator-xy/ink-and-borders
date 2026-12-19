@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { buildWorld } from '../src/world';
-import { newGame, step, applyPeace, joinWar, refuseCall, TICKS_PER_MONTH, realmShare, reinforce, recallGuard, launchAttack, rivalsOf, guardCap, troopCap, troopRegen, graceMult, STALL_TICKS, CREEP_TICKS, defenseOf, guardTotal, traitOf, attackMult, lootOf, momentumOf, continueConquest, remainingRivals, declareWar, inviteAlly, goalProgress, ultimatumTarget, cedeProv, truceUntil, returnCity, cessionPlan, wouldSplit, coalitionThreat, sideOf, upgradeTech, techCost, TECH_MAX, type State } from '../src/sim';
+import { newGame, step, applyPeace, joinWar, refuseCall, TICKS_PER_MONTH, realmShare, reinforce, recallGuard, launchAttack, rivalsOf, guardCap, troopCap, troopRegen, graceMult, STALL_TICKS, CREEP_TICKS, defenseOf, guardTotal, traitOf, attackMult, lootOf, momentumOf, continueConquest, remainingRivals, declareWar, inviteAlly, goalProgress, ultimatumTarget, cedeProv, truceUntil, returnCity, cessionPlan, monthlyIncome, wouldSplit, coalitionThreat, sideOf, upgradeTech, techCost, TECH_MAX, type State } from '../src/sim';
 import { runAI } from '../src/ai';
 import { SCENARIOS, setScenario, battleYear } from '../src/scenario';
 import { battleState } from '../src/sim';
@@ -582,6 +582,23 @@ describe('cessions stay in one piece', () => {
       const s = newGame(world, 'zhao', 'normal', seed);
       const t = ultimatumTarget(s, world, 'qin');
       if (t !== undefined) expect(wouldSplit(s, world, 'zhao', t)).toBe(false);
+    }
+  });
+});
+
+describe('upkeep', () => {
+  test('a small state at full strength still makes money', () => {
+    setScenario('sanguo');
+    try {
+      const w = buildWorld();
+      const s = newGame(w, 'shu', 'normal', 3);
+      s.wars = [];
+      const n = s.nations.shu;
+      n.troops = 50000;
+      n.stability = 20;
+      expect(monthlyIncome(s, 'shu')).toBeGreaterThan(0);
+    } finally {
+      setScenario('warring');
     }
   });
 });

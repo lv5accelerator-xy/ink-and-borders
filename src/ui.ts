@@ -285,7 +285,7 @@ export class UI {
       <li><b>自动守土：</b>出兵比例下面可以开「自动守土」并设守土上限（占总兵力的比例）。城邑被攻打时自动派兵驻守，推进最快的先救；敌军撤走后自动收回驻军。几国同时来犯时不用一个个点增援。</li>
       <li><b>进攻受挫：</b>兵力远逊守军、毫无进展的攻势约两个月后自行撤回，保留六成兵力，不会白白耗光。</li>
       <li><b>界面：</b>左右两栏都能收起（◀ / ▶），把地图让出来。</li>
-      <li><b>兵与钱：</b>兵力随时间自动回复，兵力旁会显示回复速度，到上限显示「已满」就不再增长。上限取决于疆域与城池，开拓、攻城、筑城都能提高；钱每月结算，可建城、关隘、市集，也可募兵。养兵越多，开支越大。</li>
+      <li><b>兵与钱：</b>兵力随时间自动回复，兵力旁会显示回复速度，到上限显示「已满」就不再增长。上限取决于疆域与城池，开拓、攻城、筑城都能提高；钱每月结算，可建城、关隘、市集，也可募兵。养兵越多，开支越大，但养兵开支最多占收入的七成，兵满也不会亏空。</li>
       <li><b>宣战：</b>先对邻国城邑「宣称」（${COST.claim} 金，${CLAIM_MONTHS} 个月），再宣战；师出无名会让国内不稳、诸侯侧目。</li>
       <li><b>和谈：</b>占领敌城会累积战争分数，用分数换割地或赔款；不必灭国。随盟友参战时由盟主主持议和；盟主与敌方议和后，你的战事照旧，议和改由你主持。</li>
       <li><b>恶名与合纵：</b>扩张越快恶名越高，邻国会合纵来伐。点顶栏「恶名」看离合纵还差多少、谁会加入、合纵兵力够不够来伐；合纵之师来伐前会先有风声。归还议和割来、尚未化为本土的城邑可以退回恶名。新得之地 24 个月后才化为本土，吞得太快会生乱。</li>
@@ -367,7 +367,7 @@ export class UI {
     const top = `<div class="topbar">
       <div class="me">${chip(me.color)}<b>${me.full}</b></div>
       <div class="stat troops" title="兵力 / 上限。兵力随时间自动回复，旁边是每月回复量，半满时最快，越接近上限越慢，满了就停。开拓疆土、攻占城邑、筑城都能提高上限。派去驻守的兵不占这个上限。"><span>兵</span><b id="v-troops"></b><small id="v-regen" class="up"></small><i class="bar"><i id="troop-bar"></i></i></div>
-      <div class="stat" title="国库与每月收支（含养兵开支）"><span>金</span><b>${fmt(me.gold)}</b><small class="${income >= 0 ? 'up' : 'down'}">${income >= 0 ? '+' : ''}${income.toFixed(1)}/月</small></div>
+      <div class="stat" title="国库与每月收支（含养兵开支；养兵最多占收入七成）"><span>金</span><b>${fmt(me.gold)}</b><small class="${income >= 0 ? 'up' : 'down'}">${income >= 0 ? '+' : ''}${income.toFixed(1)}/月</small></div>
       ${momentumOf(s, s.player) ? `<div class="stat good" title="两个月内接连攻破敌城：攻城推进加快。${Math.max(0, me.momentumUntil - s.month)} 个月内不再破城就会散去。"><span>势如破竹</span><b>+${Math.round(momentumOf(s, s.player) * MOMENTUM_STEP * 100)}%</b></div>` : ''}
       ${traitOf(s, s.player).name ? `<button class="stat link" data-a="trait" data-id="${s.player}" title="点击查看国策「${esc(traitOf(s, s.player).name)}」"><span>国策</span><b>${esc(traitOf(s, s.player).name)}</b></button>` : ''}
       <div class="stat ${me.stability < 35 ? 'warn' : ''}" title="稳定度影响收入与兵力回复；过低会生叛乱。扩张过度（${Math.round(overextension(s, s.player))}%）会拉低稳定。"><span>稳</span><b>${Math.round(me.stability)}</b></div>

@@ -265,6 +265,9 @@ export function troopCap(s: State, world: World, id: string) {
   return Math.round(cap * aiBonus(s, id) * (s.nations[id].strength ?? 1) * techMult(s, id, 'levy') * traitOf(s, id).cap);
 }
 
+export const UPKEEP_PER_TROOP = 0.003;
+export const UPKEEP_CAP = 0.7;
+
 export function monthlyIncome(s: State, id: string) {
   let g = 0;
   for (const p of s.provs) {
@@ -272,7 +275,8 @@ export function monthlyIncome(s: State, id: string) {
     g += p.dev * (p.core ? 0.6 : 0.3) + (p.market ? 1 + p.dev * 0.3 : 0) + (p.city ? 0.5 : 0);
   }
   g *= econMult(s, id) * aiBonus(s, id) * techMult(s, id, 'farm') * traitOf(s, id).income;
-  const upkeep = (s.nations[id].troops + guardTotal(s, id)) * 0.003;
+  // 养兵开支最多吃掉收入的七成：兵满的小国不至于只守不打也年年亏空
+  const upkeep = Math.min((s.nations[id].troops + guardTotal(s, id)) * UPKEEP_PER_TROOP, g * UPKEEP_CAP);
   return g - upkeep;
 }
 
