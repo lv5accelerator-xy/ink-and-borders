@@ -32,7 +32,7 @@ export class Renderer {
   cam: Camera = { x: 0, y: 0, zoom: 1 };
   dpr = 1;
 
-  constructor(canvas: HTMLCanvasElement, readonly world: World, terrainUrl: string) {
+  constructor(canvas: HTMLCanvasElement, public world: World, terrainUrl: string) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d')!;
     this.layer = document.createElement('canvas');
@@ -43,6 +43,16 @@ export class Renderer {
     const im = new Image();
     im.onload = () => { this.terrain = im; };
     im.src = terrainUrl;
+  }
+
+  /** 换剧本：地形相同，城邑分区不同，清掉按旧分区算好的缓存。 */
+  setWorld(world: World) {
+    if (world === this.world) return;
+    this.world = world;
+    this.painted = { version: -1, sel: -2, at: 0, attacks: '' };
+    this.orders.clear();
+    this.labels = [];
+    this.labelVersion = -1;
   }
 
   get mapW() { return this.world.W * S; }

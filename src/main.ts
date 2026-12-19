@@ -5,9 +5,18 @@ import { clearSave, loadGame, loadSettings, saveGame, saveMeta, storeSettings } 
 import { TPS, step, type Difficulty, type State } from './sim';
 import { newGame as createGame } from './sim';
 import { UI, type UIHost } from './ui';
-import { buildWorld } from './world';
+import { buildWorld, type World } from './world';
+import { setScenario } from './scenario';
 
-const world = buildWorld();
+// 各剧本城邑不同，地理分区按剧本分别生成并缓存
+const worlds = new Map<string, World>();
+function worldFor(id: string) {
+  const sc = setScenario(id);
+  let w = worlds.get(sc.id);
+  if (!w) { w = buildWorld(); worlds.set(sc.id, w); }
+  return w;
+}
+let world = worldFor('warring');
 const canvas = document.getElementById('map') as HTMLCanvasElement;
 const renderer = new Renderer(canvas, world, `${import.meta.env.BASE_URL}terrain.webp`);
 const settings = loadSettings();
@@ -29,7 +38,8 @@ const host: UIHost = {
   },
   setRatio(v) { host.ratio = v; storeSettings({ ratio: v }); },
   select(p) { host.selected = p; },
-  newGame(player: string, diff: Difficulty) {
+  newGame(player: string, diff: Difficulty, scenario: string) {
+    useWorld(scenario);
     state = createGame(world, player, diff);
     host.selected = state.nations[player].capital;
     lastSavedYear = 0;
@@ -39,6 +49,7 @@ const host: UIHost = {
   continueGame() {
     state = loadGame();
     if (!state) { ui.toast('存档读取失败。', 'bad'); clearSave(); ui.showMenu(); return; }
+    useWorld(state.scenario);
     host.selected = state.nations[state.player].capital;
     lastSavedYear = Math.floor(state.month / 12);
     start();
@@ -57,6 +68,12 @@ const host: UIHost = {
     renderer.focus(g.cx, g.cy, Math.max(2, renderer.cam.zoom / renderer.fitZoom()));
   },
 };
+
+function useWorld(scenario: string) {
+  world = worldFor(scenario);
+  host.world = world;
+  renderer.setWorld(world);
+}
 
 const ui = new UI(host);
 ui.loadLayout();

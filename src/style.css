@@ -134,6 +134,9 @@ aside.right { right: 8px; width: 268px; background: var(--panel); border-radius:
 .seg button, .seg label { border: 1px solid var(--line); background: #fffaf0; border-radius: 6px; padding: 6px; cursor: pointer; text-align: center; }
 .seg button.on { background: var(--ink); color: var(--paper); }
 .seg small { display: block; font-size: 11px; opacity: 0.75; }
+.seg.scen { flex-wrap: wrap; }
+.seg.scen > * { flex: 1 1 140px; }
+.menu .intro { margin: 6px 0 0; line-height: 1.5; }
 
 /* 开局 */
 .menu { background: var(--paper); border-radius: 14px; padding: 22px 24px; width: min(760px, 100%); max-height: 100%; overflow-y: auto; box-shadow: var(--shadow); }

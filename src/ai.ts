@@ -30,7 +30,8 @@ const DEFEND: Record<string, number> = { exp: 0.5, opp: 0.65, cau: 0.85 };
 function defend(s: State, world: World, id: string) {
   const n = s.nations[id];
   const cap = troopCap(s, world, id);
-  if (n.troops < cap * 0.1) return;
+  // 分崩离析之国（passive）州郡各自为战，不派援兵
+  if (n.troops < cap * 0.1 || n.passive) return;
   const chance = DEFEND[n.ai] * (s.difficulty === 'easy' ? 0.6 : s.difficulty === 'hard' ? 1.15 : 1);
   for (const a of s.attacks) {
     if (s.provs[a.target].controller !== id || a.by === id) continue;
@@ -42,8 +43,8 @@ function defend(s: State, world: World, id: string) {
   }
 }
 
-/** 一方（含盟友）可动用的兵力。 */
-function sideTroops(s: State, ids: string[]) { return ids.reduce((a, id) => a + (s.nations[id].alive ? s.nations[id].troops : 0), 0); }
+/** 一方（含盟友）可动用的兵力。分崩离析之国的兵四散各地，只按四成算。 */
+function sideTroops(s: State, ids: string[]) { return ids.reduce((a, id) => a + (s.nations[id].alive ? s.nations[id].troops * (s.nations[id].passive ? 0.4 : 1) : 0), 0); }
 
 function tactics(s: State, world: World, id: string) {
   const n = s.nations[id];
@@ -135,7 +136,7 @@ function diplomacy(s: State, world: World, id: string) {
   }
 
   // 宣战
-  if (warsOf(s, id).length || n.minor) return;
+  if (warsOf(s, id).length || n.minor || n.passive) return;
   if (n.troops < cap * 0.75 || n.stability < 35) return;
   const myPower = n.troops + alliesOf(s, id).reduce((a, x) => a + s.nations[x].troops * 0.5, 0);
   let target: string | null = null, best = 0;

@@ -1,7 +1,7 @@
 // 静态地理：由 geo.json 与剧本城邑推算出省份（区域）的格子、邻接与地形。
 // 结果只取决于输入数据，每次载入都相同，所以存档里不必保存。
 import geoJson from './data/geo.json';
-import { SEEDS } from './scenario';
+import { SEEDS, type SeedRow } from './scenario';
 
 export interface GeoData {
   w: number; h: number; lon0: number; lat1: number; cpd: number;
@@ -94,7 +94,7 @@ class Heap {
 
 export const MAX_GROW_COST = 80;
 
-export function buildWorld(geo: GeoData = geoJson as unknown as GeoData): World {
+export function buildWorld(geo: GeoData = geoJson as unknown as GeoData, seedRows: SeedRow[] = SEEDS): World {
   const { w: W, h: H } = geo;
   const N = W * H;
   const packed = b64(geo.land);
@@ -115,7 +115,7 @@ export function buildWorld(geo: GeoData = geoJson as unknown as GeoData): World 
   }
 
   // 城邑落到最近的陆地格子
-  const seeds = SEEDS.map((row) => {
+  const seeds = seedRows.map((row) => {
     const c = lonLatToCell(geo, row[2], row[3]);
     let bx = Math.floor(c.x), by = Math.floor(c.y);
     if (!land[by * W + bx]) {
@@ -160,9 +160,9 @@ export function buildWorld(geo: GeoData = geoJson as unknown as GeoData): World 
     }
   }
 
-  const lists: number[][] = SEEDS.map(() => []);
+  const lists: number[][] = seedRows.map(() => []);
   for (let i = 0; i < N; i++) if (cellProv[i] >= 0) lists[cellProv[i]].push(i);
-  const neigh: Set<number>[] = SEEDS.map(() => new Set());
+  const neigh: Set<number>[] = seedRows.map(() => new Set());
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const a = cellProv[y * W + x];
     if (a < 0) continue;
@@ -171,7 +171,7 @@ export function buildWorld(geo: GeoData = geoJson as unknown as GeoData): World 
   }
 
   let realmCells = 0;
-  const provs: ProvGeo[] = SEEDS.map((row, i) => {
+  const provs: ProvGeo[] = seedRows.map((row, i) => {
     const cells = Int32Array.from(lists[i]);
     let sx = 0, sy = 0, sr = 0;
     for (const c of cells) { sx += c % W; sy += (c / W) | 0; sr += rough[c]; }

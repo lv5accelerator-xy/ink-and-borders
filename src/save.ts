@@ -4,11 +4,11 @@ import { SAVE_VERSION, type State } from './sim';
 export const SAVE_KEY = 'ink-and-borders:save:v1';
 export const SETTINGS_KEY = 'ink-and-borders:settings:v1';
 
-export interface SaveMeta { player: string; month: number; savedAt: number; }
+export interface SaveMeta { player: string; month: number; savedAt: number; scenario?: string; }
 
 export function saveGame(s: State): boolean {
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify({ meta: { player: s.player, month: s.month, savedAt: Date.now() }, state: s }));
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ meta: { player: s.player, month: s.month, savedAt: Date.now(), scenario: s.scenario }, state: s }));
     return true;
   } catch {
     return false;
@@ -22,8 +22,9 @@ export function loadGame(): State | null {
     const data = JSON.parse(raw) as { state?: State };
     if (!data.state || data.state.version !== SAVE_VERSION) return null;
     for (const p of data.state.provs) p.guard ??= 0; // v0.1.0 存档没有驻军字段
+    data.state.scenario ??= 'warring'; // v0.4.0 前只有战国剧本
     data.state.endless ??= false; // v0.3.1 前没有继续征战
-    for (const n of Object.values(data.state.nations)) { n.momentum ??= 0; n.momentumUntil ??= 0; } // v0.3.0 前没有势如破竹
+    for (const n of Object.values(data.state.nations)) { n.momentum ??= 0; n.momentumUntil ??= 0; n.strength ??= 1; } // v0.3.0 前没有势如破竹
     return data.state;
   } catch {
     return null;
@@ -36,7 +37,7 @@ export function saveMeta(): SaveMeta | null {
     if (!raw) return null;
     const data = JSON.parse(raw) as { meta?: SaveMeta; state?: State };
     if (!data.state || data.state.version !== SAVE_VERSION || data.state.ended) return null;
-    return data.meta ?? null;
+    return data.meta ? { ...data.meta, scenario: data.meta.scenario ?? data.state.scenario ?? 'warring' } : null;
   } catch {
     return null;
   }

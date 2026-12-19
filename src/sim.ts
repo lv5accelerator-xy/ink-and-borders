@@ -1,10 +1,11 @@
 // 游戏规则与状态推进。状态是纯数据（可直接存档），World 是只读的地理。
-import { BATTLES, INITIAL_INFAMY, INITIAL_WARS, NATIONS, OPINIONS, SEEDS, START_YEAR_BC, END_YEAR_BC, TRAITS, type Personality } from './scenario';
+import { BATTLES, INITIAL_ALLIANCES, INITIAL_INFAMY, INITIAL_WARS, NATIONS, OPINIONS, SCENARIO, SEEDS, START_YEAR, END_YEAR, TRAITS, yearLabel, type Personality } from './scenario';
 import type { World } from './world';
 
 export const TPS = 10; // 每秒逻辑帧（1 倍速）
 export const TICKS_PER_MONTH = 30;
-export const TOTAL_MONTHS = (START_YEAR_BC - END_YEAR_BC + 1) * 12;
+/** 当前剧本从开局到年限的总月数。 */
+export function totalMonths() { return (END_YEAR - START_YEAR + 1) * 12; }
 export const SAVE_VERSION = 1;
 
 export const COST = { city: 150, fort: 120, market: 100, claim: 30, gift: 50 } as const;
@@ -24,6 +25,8 @@ export interface Nation {
   nextDemand: number; // AI 下次可以向玩家提出和约的月份
   momentum: number;      // 势如破竹：连续攻破敌城的层数（0–3）
   momentumUntil: number; // 势头保持到哪一个月
+  strength: number;      // 剧本给的兵力系数
+  passive?: boolean;     // 电脑执掌时从不主动宣战
 }
 
 export interface Prov {
@@ -35,7 +38,7 @@ export interface Prov {
   guard: number;    // 控制者派驻的守军（增援），不计入机动兵力
 }
 
-export interface Attack { id: number; by: string; target: number; troops: number; progress: number; met?: string[]; stall?: number; }
+export interface Attack { id: number; by: string; target: number; troops: number; progress: number; met?: string[]; stall?: number; age?: number; snap?: number; }
 export interface War { id: number; name: string; att: string[]; def: string[]; start: number; }
 export interface Claim { by: string; prov: number; ready: number; }
 export interface Truce { a: string; b: string; until: number; }
@@ -52,6 +55,7 @@ export type PlayerEvent =
 
 export interface State {
   version: number;
+  scenario: string; // 剧本 id
   seed: number; rng: number;
   tick: number; month: number;
   player: string; difficulty: Difficulty;
@@ -85,8 +89,9 @@ export function rand(s: State): number {
 }
 
 export function dateLabel(month: number): string {
-  const year = START_YEAR_BC - Math.floor(month / 12);
-  return `${year > 0 ? `前${year}` : `公元${1 - year}`}年${(month % 12) + 1}月`;
+  let year = START_YEAR + Math.floor(month / 12);
+  if (START_YEAR < 0 && year >= 0) year += 1; // 没有公元 0 年
+  return `${year < 0 ? yearLabel(year) : START_YEAR < 0 ? `公元${year}` : year}年${(month % 12) + 1}月`;
 }
 
 export function log(s: State, text: string, kind: LogEntry['kind'] = 'info') {
@@ -108,7 +113,8 @@ export function newGame(world: World, player: string, difficulty: Difficulty, se
     nations[d.id] = {
       id: d.id, name: d.name, full: d.full, color: d.color, capital: world.byId.get(d.capital)!,
       ai: d.ai, minor: d.minor, alive: true, troops: 0, gold: d.minor ? 40 : 120,
-      stability: 60, infamy: INITIAL_INFAMY[d.id] ?? 0, nextDemand: 0, momentum: 0, momentumUntil: 0,
+      stability: d.stability ?? 60, infamy: INITIAL_INFAMY[d.id] ?? 0, nextDemand: 0, momentum: 0, momentumUntil: 0,
+      strength: d.strength ?? 1, passive: d.passive,
     };
   }
   const provs: Prov[] = SEEDS.map((row) => ({
@@ -127,14 +133,15 @@ export function newGame(world: World, player: string, difficulty: Difficulty, se
   for (const [a, b, v] of OPINIONS) { opinion[a][b] = v; opinion[b][a] = v; }
 
   const s: State = {
-    version: SAVE_VERSION, seed, rng: seed | 0, tick: 0, month: 0, player, difficulty,
+    version: SAVE_VERSION, scenario: SCENARIO.id, seed, rng: seed | 0, tick: 0, month: 0, player, difficulty,
     nations, order: NATIONS.map((n) => n.id), provs, attacks: [], wars: [], claims: [],
-    alliances: [], truces: [], opinion, coalitions: {}, log: [], events: [], battlesSeen: [],
+    alliances: INITIAL_ALLIANCES.map(([a, b]) => [a, b] as [string, string]), truces: [], opinion, coalitions: {}, log: [], events: [], battlesSeen: [],
     nextId: 1, mapVersion: 1, ended: null, endless: false,
   };
   for (const n of Object.values(nations)) n.troops = Math.round(troopCap(s, world, n.id) * 0.6);
   for (const w of INITIAL_WARS) s.wars.push({ id: s.nextId++, name: w.name, att: [...w.att], def: [...w.def], start: 0 });
-  log(s, `${dateLabel(0)}，秦赵两军相持于长平。天下大势，由你执掌${nations[player].full}。`, 'info');
+  const me = nations[player].full;
+  log(s, `${dateLabel(0)}，${SCENARIO.opening}天下大势，由你执掌${me}${/[国室楚魏周越]$/.test(me) ? '' : '一方'}。`, 'info');
   return s;
 }
 
@@ -156,10 +163,10 @@ export function aiBonus(s: State, id: string) {
 /** 国策修正，无国策时为中性值。电脑执掌时效果减半，免得其他国家开局就被压垮。 */
 export function traitOf(s: State | null, id: string) {
   const t = TRAITS[id];
-  if (!t) return { name: '', lines: [] as string[], attack: 1, infamy: 1, coreMonths: CORE_MONTHS, allyWill: 0 };
+  if (!t) return { name: '', lines: [] as string[], attack: 1, infamy: 1, coreMonths: CORE_MONTHS, allyWill: 0, defense: 1 };
   if (!s || id === s.player) return t;
   const half = (v: number) => 1 + (v - 1) / 2;
-  return { ...t, attack: half(t.attack), infamy: half(t.infamy), coreMonths: Math.round((t.coreMonths + CORE_MONTHS) / 2), allyWill: t.allyWill / 2 };
+  return { ...t, attack: half(t.attack), infamy: half(t.infamy), coreMonths: Math.round((t.coreMonths + CORE_MONTHS) / 2), allyWill: t.allyWill / 2, defense: half(t.defense) };
 }
 
 /** 势如破竹：两个月内每攻破一座敌城叠一层，每层攻城推进快 15%，最多三层。 */
@@ -189,7 +196,7 @@ export function troopCap(s: State, world: World, id: string) {
     void i;
   });
   void world;
-  return Math.round(cap * aiBonus(s, id));
+  return Math.round(cap * aiBonus(s, id) * (s.nations[id].strength ?? 1));
 }
 
 export function monthlyIncome(s: State, id: string) {
@@ -223,7 +230,7 @@ export function controlledCells(s: State, world: World, id: string) {
 
 export function realmShare(s: State, world: World, id: string) {
   let c = 0;
-  s.provs.forEach((p, i) => { if (p.owner === id && SEEDS[i][4] !== null) c += world.provs[i].cells.length; });
+  s.provs.forEach((p, i) => { if (p.owner === id && !world.provs[i].wild) c += world.provs[i].cells.length; });
   return c / world.realmCells;
 }
 
@@ -303,11 +310,13 @@ export function defenseOf(s: State, world: World, p: number): number {
   const d = s.nations[pr.controller];
   const cells = Math.max(1, controlledCells(s, world, d.id));
   const share = (d.troops / cells) * world.provs[p].cells.length;
-  return (share * 1.4 + pr.guard * GUARD_MULT + pr.dev * 30) * tm;
+  return (share * 1.4 + pr.guard * GUARD_MULT + pr.dev * 30) * tm * traitOf(s, d.id).defense;
 }
 
 /** 攻势毫无进展多少刻后自行撤回（约 6 秒）。 */
 export const STALL_TICKS = 60;
+/** 久攻不下的检查间隔（约 12 秒）。 */
+export const CREEP_TICKS = 120;
 
 /** 开局缓冲：前若干月，敌军攻打玩家城邑推进放慢。 */
 export const GRACE: Record<Difficulty, { months: number; mult: number }> = {
@@ -496,7 +505,14 @@ function stepAttacks(s: State, world: World) {
     }
     // 攻势受挫：兵力远逊、毫无进展时，残部自行撤回，免得空耗
     a.stall = r < 0.5 && a.progress <= 0.001 && o === undefined ? (a.stall ?? 0) + 1 : 0;
-    if (a.stall >= STALL_TICKS && a.troops > 1) {
+    // 久攻不下：每 CREEP_TICKS 刻检查一次，推进不足 3% 也算受挫（守军不断增援时会这样）
+    a.age = (a.age ?? 0) + 1;
+    let creeping = false;
+    if (a.age % CREEP_TICKS === 0) {
+      creeping = o === undefined && a.progress - (a.snap ?? 0) < 0.03;
+      a.snap = a.progress;
+    }
+    if ((a.stall >= STALL_TICKS || creeping) && a.troops > 1) {
       if (a.by === s.player) log(s, `攻打${provName(world, a.target)}受挫，残部撤回。`, 'bad');
       endAttack(s, a, 0.6);
       continue;
@@ -946,13 +962,13 @@ function checkEnd(s: State, world: World) {
   const rivals = s.order.filter((id) => id !== s.player && !s.nations[id].minor && s.nations[id].alive);
   const share = realmShare(s, world, s.player);
   if (!rivals.length || share >= WIN_SHARE) {
-    s.ended = { win: true, text: `${me.full}${!rivals.length ? '尽灭六国' : `据有天下六成之地`}，一统天下！` };
+    s.ended = { win: true, text: `${me.full}${!rivals.length ? '尽灭群雄' : `据有天下六成之地`}，一统天下！` };
     return;
   }
-  if (s.month >= TOTAL_MONTHS) {
+  if (s.month >= totalMonths()) {
     const ranking = s.order.filter((id) => s.nations[id].alive).sort((a, b) => realmShare(s, world, b) - realmShare(s, world, a));
     const win = ranking[0] === s.player;
-    s.ended = { win, text: win ? `至前${END_YEAR_BC}年，${me.full}疆域冠绝诸侯。` : `至前${END_YEAR_BC}年，天下最强者为${nameOf(s, ranking[0])}。` };
+    s.ended = { win, text: win ? `至${yearLabel(END_YEAR)}年，${me.full}疆域冠绝诸侯。` : `至${yearLabel(END_YEAR)}年，天下最强者为${nameOf(s, ranking[0])}。` };
   }
 }
 

@@ -1,7 +1,7 @@
 // 界面：开局、顶栏、城邑与外交面板、战争与议和、事件弹窗、结局。
-import { BATTLES, NATIONS, PLAYABLE, END_YEAR_BC } from './scenario';
+import { BATTLES, NATIONS, PLAYABLE, END_YEAR, SCENARIOS, scenarioById, setScenario, spanLabel, yearLabel } from './scenario';
 import {
-  COST, RECRUIT_COST, graceLeft, remainingRivals, continueConquest, CLAIM_MONTHS, TOTAL_MONTHS, WIN_SHARE,
+  COST, RECRUIT_COST, graceLeft, remainingRivals, continueConquest, CLAIM_MONTHS, totalMonths, WIN_SHARE,
   type Building, type Difficulty, type PlayerEvent, type State,
   allianceAcceptance, allied, alliesOf, applyPeace, atWar, breakAlliance, build, buildCost, canAttack,
   claimPending, dateLabel, declareWar, defenseOf, fabricateClaim, hasClaim, joinWar, launchAttack, makeAlliance,
@@ -23,9 +23,9 @@ export interface UIHost {
   setSpeed(v: number): void;
   setRatio(v: number): void;
   select(p: number): void;
-  newGame(player: string, diff: Difficulty): void;
+  newGame(player: string, diff: Difficulty, scenario: string): void;
   continueGame(): void;
-  hasSave(): { player: string; month: number } | null;
+  hasSave(): { player: string; month: number; scenario?: string } | null;
   save(): boolean;
   quitToMenu(): void;
   focusProv(p: number): void;
@@ -54,6 +54,7 @@ export class UI {
   private screen: 'menu' | 'game' = 'menu';
   private menuDiff: Difficulty = 'normal';
   private menuPick = 'qin';
+  private menuScenario = 'warring';
   private panelOpen = true;
   private leftOpen = true;
   private resumeSpeed = 0;
@@ -89,6 +90,10 @@ export class UI {
     this.hud.innerHTML = '';
     this.sig = '';
     const save = this.host.hasSave();
+    // 开局画面上看哪个剧本，就让国家列表切到哪个剧本（此时没有对局在进行）
+    const sc = setScenario(this.menuScenario);
+    if (!PLAYABLE.includes(this.menuPick)) this.menuPick = PLAYABLE[0];
+    const saveSc = save ? scenarioById(save.scenario) : null;
     const cards = PLAYABLE.map((id) => {
       const d = NATIONS.find((n) => n.id === id)!;
       return `<button class="state-card ${id === this.menuPick ? 'on' : ''}" data-a="pick" data-id="${id}">
@@ -97,8 +102,11 @@ export class UI {
     }).join('');
     const diffs: [Difficulty, string, string][] = [['easy', '易', '电脑兵力回复较慢'], ['normal', '常', '公平对局'], ['hard', '难', '电脑兵力与收入加成']];
     this.modal.innerHTML = `<div class="menu">
-      <header><h1>山河争色</h1><p class="sub">战国 · 秦灭六国 · 前260年—前221年</p></header>
-      ${save ? `<button class="btn primary wide" data-a="continue">继续上局（${NATIONS.find((n) => n.id === save.player)?.full ?? ''} · ${dateLabel(save.month)}）</button>` : ''}
+      <header><h1>山河争色</h1><p class="sub">${esc(sc.era)} · ${esc(sc.name)} · ${spanLabel(sc)}</p></header>
+      ${save && saveSc ? `<button class="btn primary wide" data-a="continue">继续上局（${esc(saveSc.name)} · ${esc(saveSc.nations.find((n) => n.id === save.player)?.full ?? '')}）</button>` : ''}
+      <h2>剧本</h2>
+      <div class="seg scen">${SCENARIOS.map((x) => `<button class="${x.id === sc.id ? 'on' : ''}" data-a="scen" data-id="${x.id}">${esc(x.era)} · ${esc(x.name)}<small>${spanLabel(x)}</small></button>`).join('')}</div>
+      <p class="muted small intro">${esc(sc.intro)}</p>
       <h2>择一国而执之</h2>
       <div class="state-grid">${cards}</div>
       <h2>难度</h2>
@@ -120,7 +128,8 @@ export class UI {
       <li><b>宣战：</b>先对邻国城邑「宣称」（${COST.claim} 金，${CLAIM_MONTHS} 个月），再宣战；师出无名会让国内不稳、诸侯侧目。</li>
       <li><b>和谈：</b>占领敌城会累积战争分数，用分数换割地或赔款；不必灭国。</li>
       <li><b>恶名与合纵：</b>扩张越快恶名越高，邻国会合纵来伐。新得之地 24 个月后才化为本土，吞得太快会生乱。</li>
-      <li><b>胜利：</b>据有天下六成之地，或尽灭其余六国。到前${END_YEAR_BC}年仍未一统，则以疆域论高下。获胜后可以选「继续征战」，不再计年限，一直打到灭尽所有国家（连同周、鲁、卫）为止。</li>
+      <li><b>剧本：</b>开局画面可选战国、楚汉、三国、隋末四个剧本，城邑、势力和经典战役各不相同。</li>
+      <li><b>胜利：</b>据有天下六成之地，或尽灭其余群雄。到${yearLabel(END_YEAR)}年仍未一统，则以疆域论高下。获胜后可以选「继续征战」，不再计年限，一直打到灭尽所有国家（连同小国）为止。</li>
       <li><b>快捷键：</b>空格暂停，1–4 调速度，滚轮缩放，拖动平移。</li>
     </ul>`;
   }
@@ -194,7 +203,7 @@ export class UI {
       ${s.endless
         ? `<div class="stat" title="继续征战中：灭尽其余各国方告终局"><span>疆域</span><b>${(share * 100).toFixed(1)}%</b></div><div class="stat warn" title="${remainingRivals(s).map((id) => esc(s.nations[id].full)).join('、')}"><span>余国</span><b>${remainingRivals(s).length}</b></div>`
         : `<div class="stat" title="据有天下 ${Math.round(WIN_SHARE * 100)}% 之地即一统"><span>疆域</span><b>${(share * 100).toFixed(1)}%</b><i class="bar"><i style="width:${Math.min(100, (share / WIN_SHARE) * 100)}%"></i></i></div>`}
-      <div class="date"><b>${dateLabel(s.endless ? s.month : Math.min(s.month, TOTAL_MONTHS - 1))}</b></div>
+      <div class="date"><b>${dateLabel(s.endless ? s.month : Math.min(s.month, totalMonths() - 1))}</b></div>
       <div class="speed">${speeds.map((t, i) => `<button class="${this.host.speed === i ? 'on' : ''}" data-a="speed" data-id="${i}">${t}</button>`).join('')}</div>
       <button class="btn ghost" data-a="menu" title="存档与菜单">☰</button>
     </div>`;
@@ -450,7 +459,7 @@ export class UI {
     const canGoOn = !!s.ended!.win && remainingRivals(s).length > 0;
     this.modal.className = 'show';
     this.modal.innerHTML = `<div class="dialog end ${s.ended!.win ? 'win' : 'lose'}"><h2>${s.ended!.win ? '天下一统' : '霸业未竟'}</h2>
-      <p>${esc(s.ended!.text)}</p><p class="muted">${dateLabel(s.endless ? s.month : Math.min(s.month, TOTAL_MONTHS - 1))}</p>
+      <p>${esc(s.ended!.text)}</p><p class="muted">${dateLabel(s.endless ? s.month : Math.min(s.month, totalMonths() - 1))}</p>
       <ol class="rank">${rank.map((id) => `<li>${chip(s.nations[id].color)}${nm(s, id, true)}<b>${s.nations[id].alive ? (realmShare(s, w, id) * 100).toFixed(1) + '%' : '已亡'}</b></li>`).join('')}</ol>
       ${canGoOn ? `<p class="muted small">还有${remainingRivals(s).map((id) => esc(s.nations[id].name)).join('、')}未灭。可以继续征战，不再计年限，灭尽诸国方告终局。</p>` : ''}
       <div class="actions"><button class="btn" data-a="end-stay">看看地图</button>${canGoOn ? '<button class="btn primary" data-a="end-continue">继续征战</button><button class="btn" data-a="quit">再来一局</button>' : '<button class="btn primary" data-a="quit">再来一局</button>'}</div></div>`;
@@ -480,7 +489,8 @@ export class UI {
     switch (a) {
       case 'pick': this.menuPick = id; this.showMenu(); return;
       case 'diff': this.menuDiff = id as Difficulty; this.showMenu(); return;
-      case 'start': this.host.newGame(this.menuPick, this.menuDiff); return;
+      case 'scen': this.menuScenario = id; this.showMenu(); return;
+      case 'start': this.host.newGame(this.menuPick, this.menuDiff, this.menuScenario); return;
       case 'continue': this.host.continueGame(); return;
     }
     if (!s) return;

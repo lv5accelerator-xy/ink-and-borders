@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { buildWorld } from '../src/world';
 import { newGame, step, applyPeace, joinWar, refuseCall, TICKS_PER_MONTH, realmShare, reinforce, recallGuard, launchAttack, rivalsOf, guardCap, troopCap, troopRegen, graceMult, STALL_TICKS, traitOf, attackMult, lootOf, momentumOf, continueConquest, remainingRivals, type State } from '../src/sim';
 import { runAI } from '../src/ai';
+import { SCENARIOS, setScenario } from '../src/scenario';
 
 const world = buildWorld();
 
@@ -223,4 +224,41 @@ describe('after unification', () => {
     expect(s.ended?.text).toContain('尽灭诸国');
     expect(continueConquest(s)).toBe(false);
   });
+});
+
+describe('scenarios', () => {
+  for (const sc of SCENARIOS) {
+    test(`${sc.name}: map, capitals and ten years of computer play`, () => {
+      setScenario(sc.id);
+      try {
+        const w = buildWorld();
+        for (const p of w.provs) {
+          expect(p.cells.length, `${sc.id} ${p.name}`).toBeGreaterThan(20);
+          expect(p.neighbors.length, `${sc.id} ${p.name}`).toBeGreaterThan(0);
+        }
+        for (const n of sc.nations) {
+          const cap = w.byId.get(n.capital);
+          expect(cap, `${sc.id} ${n.id} capital`).toBeDefined();
+          expect(sc.seeds[cap!][4], `${sc.id} ${n.id} owns its capital`).toBe(n.id);
+        }
+        for (const id of Object.keys(sc.battles)) expect(w.byId.has(id), `${sc.id} battle ${id}`).toBe(true);
+        const minor = sc.nations.find((n) => n.minor)!.id;
+        const s = newGame(w, minor, 'normal', 42);
+        expect(s.scenario).toBe(sc.id);
+        for (let m = 0; m < 120 * TICKS_PER_MONTH; m++) {
+          if (s.events.length) s.events.length = 0;
+          step(s, w, { ai: runAI });
+          if (s.ended) s.ended = null;
+        }
+        for (const n of Object.values(s.nations)) {
+          expect(Number.isFinite(n.troops)).toBe(true);
+          expect(Number.isFinite(n.gold)).toBe(true);
+        }
+        // 十年里总得打过仗
+        expect(s.log.some((l) => l.kind === 'war' || l.kind === 'peace')).toBe(true);
+      } finally {
+        setScenario('warring');
+      }
+    }, 60000);
+  }
 });
