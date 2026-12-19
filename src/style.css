@@ -187,3 +187,7 @@ blockquote.battle.future { opacity: 0.7; }
 .autodef label { display: block; font-size: 12px; margin-bottom: 4px; }
 .autodef .btn.tiny { margin-right: 6px; }
 .autodef input[disabled] { opacity: 0.4; }
+button.stat.link { background: none; border: 0; border-left: 1px solid var(--line); font: inherit; color: inherit; cursor: pointer; }
+button.stat.link b { text-decoration: underline dotted; text-underline-offset: 3px; }
+.trait-line { font-size: 12px; color: var(--muted); margin: 6px 0; line-height: 1.5; }
+.trait-line .btn { margin-right: 4px; }

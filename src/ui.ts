@@ -39,6 +39,14 @@ function terrainName(rough: number) {
 }
 
 function chip(color: string) { return `<i class="chip" style="background:${color}"></i>`; }
+/** 某国国策的一行说明，可点开详情；无国策时为空。 */
+function traitLine(s: State, id: string) {
+  const t = traitOf(null, id);
+  if (!t.name) return '';
+  const note = id === s.player ? '' : '（电脑执掌，效果减半）';
+  return `<p class="trait-line"><button class="btn ghost tiny" data-a="trait" data-id="${id}">国策「${esc(t.name)}」</button>${esc(t.lines.join('，'))}${note}</p>`;
+}
+
 /** 国名：交战国红字、盟国蓝字 */
 function nm(s: State, id: string, full = false) {
   const n = s.nations[id];
@@ -204,7 +212,7 @@ export class UI {
       <div class="stat troops" title="兵力 / 上限。兵力随时间自动回复，旁边是每月回复量，半满时最快，越接近上限越慢，满了就停。开拓疆土、攻占城邑、筑城都能提高上限。派去驻守的兵不占这个上限。"><span>兵</span><b id="v-troops"></b><small id="v-regen" class="up"></small><i class="bar"><i id="troop-bar"></i></i></div>
       <div class="stat" title="国库与每月收支（含养兵开支）"><span>金</span><b>${fmt(me.gold)}</b><small class="${income >= 0 ? 'up' : 'down'}">${income >= 0 ? '+' : ''}${income.toFixed(1)}/月</small></div>
       ${momentumOf(s, s.player) ? `<div class="stat good" title="两个月内接连攻破敌城：攻城推进加快。${Math.max(0, me.momentumUntil - s.month)} 个月内不再破城就会散去。"><span>势如破竹</span><b>+${Math.round(momentumOf(s, s.player) * MOMENTUM_STEP * 100)}%</b></div>` : ''}
-      ${traitOf(s, s.player).name ? `<div class="stat" title="国策「${esc(traitOf(s, s.player).name)}」：${traitOf(s, s.player).lines.map(esc).join('，')}"><span>国策</span><b>${esc(traitOf(s, s.player).name)}</b></div>` : ''}
+      ${traitOf(s, s.player).name ? `<button class="stat link" data-a="trait" data-id="${s.player}" title="点击查看国策「${esc(traitOf(s, s.player).name)}」"><span>国策</span><b>${esc(traitOf(s, s.player).name)}</b></button>` : ''}
       <div class="stat ${me.stability < 35 ? 'warn' : ''}" title="稳定度影响收入与兵力回复；过低会生叛乱。扩张过度（${Math.round(overextension(s, s.player))}%）会拉低稳定。"><span>稳</span><b>${Math.round(me.stability)}</b></div>
       <div class="stat ${me.infamy >= 50 ? 'warn' : ''}" title="恶名：50 以上邻国可能合纵，70 以上合纵之师会来伐。每月自然下降。"><span>恶名</span><b>${Math.round(me.infamy)}</b></div>
       ${s.endless
@@ -275,6 +283,7 @@ export class UI {
       <div class="ptags"><span>${owner ? owner.full : '蛮荒之地'}${owner && owner.capital === p ? ' · 都城' : ''}</span>
       ${occupied ? `<span class="tag bad">为${ctrl ? ctrl.full : '?'}所占</span>` : ''}
       ${pr.owner && !pr.core ? '<span class="tag">新附</span>' : ''}</div>`);
+    if (pr.owner === s.player) parts.push(traitLine(s, s.player));
     const blds = (['city', 'fort', 'market'] as Building[]).filter((b) => pr[b]).map((b) => ({ city: '城池', fort: '关隘', market: '市集' })[b]);
     parts.push(`<dl class="facts"><dt>发展</dt><dd>${pr.dev}</dd><dt>地形</dt><dd>${terrainName(g.rough)}</dd>
       <dt>守备</dt><dd id="v-def">约 ${formatTroops(defenseOf(s, w, p))}</dd><dt>建筑</dt><dd>${blds.join('、') || '无'}</dd>
@@ -340,6 +349,7 @@ export class UI {
       <div class="ptags">${status}${coal}${claimed ? '<span class="tag good">已宣称此城</span>' : pending ? '<span class="tag">宣称筹备中</span>' : ''}</div>
       <dl class="facts"><dt>对你好感</dt><dd class="${op < 0 ? 'down' : 'up'}">${op > 0 ? '+' : ''}${op}</dd><dt>兵力</dt><dd>约 ${formatTroops(n.troops)}</dd>
       <dt>疆域</dt><dd>${(realmShare(s, w, id) * 100).toFixed(1)}%</dd><dt>盟友</dt><dd>${alliesOf(s, id).map((a) => nm(s, a)).join('、') || '无'}</dd></dl>
+      ${traitLine(s, id)}
       <div class="build">${rows.join('')}</div>`;
   }
 
@@ -482,6 +492,20 @@ export class UI {
       <div class="actions"><button class="btn" data-a="end-stay">看看地图</button>${canGoOn ? '<button class="btn primary" data-a="end-continue">继续征战</button><button class="btn" data-a="quit">再来一局</button>' : '<button class="btn primary" data-a="quit">再来一局</button>'}</div></div>`;
   }
 
+  /** 国策说明：玩家之国效果全额，电脑之国减半。 */
+  private showTrait(s: State, id: string) {
+    const t = traitOf(null, id);
+    if (!t.name) return;
+    const mine = id === s.player;
+    this.resumeSpeed = this.host.speed;
+    this.host.setSpeed(0);
+    this.modal.className = 'show';
+    this.modal.innerHTML = `<div class="dialog"><h2>${esc(s.nations[id].full)} · 国策「${esc(t.name)}」</h2>
+      <ul>${t.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
+      <p class="muted small">${mine ? '你执掌此国，以上效果全额生效；电脑执掌时各项减半。' : '此国由电脑执掌，以上效果减半。'}</p>
+      <div class="actions"><button class="btn primary" data-a="resume">好</button></div></div>`;
+  }
+
   private showMenuDialog() {
     this.modal.className = 'show';
     this.modal.innerHTML = `<div class="dialog"><h2>菜单</h2>
@@ -522,6 +546,7 @@ export class UI {
       case 'close-modal': this.closeModal(); break;
       case 'close': this.host.select(-1); break;
       case 'goto': this.host.focusProv(Number(id)); this.host.select(Number(id)); break;
+      case 'trait': this.showTrait(s, id); break;
       case 'auto-def': this.host.setDefend(!this.host.defendOn, this.host.defendRatio); this.toast(this.host.defendOn ? '自动守土已开：城邑被攻时自动派兵，敌退收兵。' : '自动守土已关。'); this.sig = ''; break;
       case 'recruit': { const r = recruit(s, w, me); this.toast(r.ok ? `募得 ${formatTroops(r.added!)} 兵。` : r.why!, r.ok ? 'ok' : 'bad'); break; }
       case 'attack': this.attack(Number(id)); break;
