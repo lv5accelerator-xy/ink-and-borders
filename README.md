@@ -118,10 +118,10 @@ v0.1.0：第一版可玩原型，战国剧本、七雄可选、三档难度、�
 
 ## 本地运行
 
-需要 Node.js 22 或更高版本。
+本地开发建议用 Node.js 22.12+（22.x，与 CI 同主版本）或 Node.js 24 LTS。已提交锁文件，用 `npm ci` 安装一致的依赖。
 
 ```bash
-npm install
+npm ci
 npm run dev        # 开发服务器，打开终端显示的地址
 npm run build      # 类型检查并输出到 dist/
 npm run preview    # 预览 dist/
