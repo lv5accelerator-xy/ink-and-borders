@@ -920,6 +920,22 @@ export function peaceAcceptable(s: State, war: War, winnerSide: 'att' | 'def', p
 }
 
 export function applyPeace(s: State, world: World, war: War, winnerSide: 'att' | 'def', provs: number[], reparations: boolean) {
+  // 你只是参战一方、由别国主持议和时，和约不替你作主：你退出这份和约，与敌方另起一场战争，议和由你自己主持
+  const me = s.player;
+  const mySide = sideOf(war, me);
+  if (mySide && war[mySide][0] !== me && s.nations[me].alive) {
+    const foes = war[mySide === 'att' ? 'def' : 'att'].slice();
+    war[mySide] = war[mySide].filter((x) => x !== me);
+    applyPeace(s, world, war, winnerSide, provs.filter((p) => s.provs[p].owner !== me), reparations);
+    const live = foes.filter((x) => s.nations[x].alive);
+    if (live.length) {
+      const own: War = { id: s.nextId++, name: `${s.nations[me].name}${s.nations[live[0]].name}之战`, att: [me], def: live, start: s.month };
+      s.wars.push(own);
+      log(s, `${nameOf(s, war[mySide][0] ?? me)}已与${nameOf(s, live[0])}议和，你未在和约上署名，与${nameOf(s, live[0])}的战事继续，议和改由你主持。`, 'war');
+      s.mapVersion++;
+    }
+    return;
+  }
   const loserSide = winnerSide === 'att' ? 'def' : 'att';
   const winners = war[winnerSide], losers = war[loserSide];
   const wLead = winners[0], lLead = losers[0];

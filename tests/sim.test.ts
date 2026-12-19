@@ -430,3 +430,27 @@ describe('national upgrades', () => {
     expect(s.nations.qin.gold).toBe(10);
   });
 });
+
+describe('allied leader makes peace', () => {
+  test('a peace signed by the leading ally does not stop your own war', () => {
+    setScenario('sanguo');
+    const w = buildWorld();
+    const s = newGame(w, 'shu', 'normal', 4);
+    const war = s.wars.find((x) => x.name === '赤壁之战')!;
+    expect(war.def[0]).toBe('wu');
+    s.nations.shu.troops = 8000;
+    const jl = w.byId.get('jiangling')!;
+    const target = s.provs[jl].controller === 'wei' ? jl : s.provs.map((_, i) => i).find((i) => s.provs[i].controller === 'wei' && w.provs[i].neighbors.some((n) => s.provs[n].controller === 'shu'))!;
+    const atk = launchAttack(s, w, 'shu', target, 3000)!;
+    expect(atk).toBeTruthy();
+    applyPeace(s, w, war, 'att', [], false);
+    expect(s.wars.includes(war)).toBe(false);
+    const mine = s.wars.find((x) => x.att.includes('shu') || x.def.includes('shu'))!;
+    expect(mine).toBeTruthy();
+    expect(mine.att[0]).toBe('shu');
+    expect(mine.def).toContain('wei');
+    expect(s.wars.some((x) => (x.att.includes('wu') && x.def.includes('wei')) || (x.def.includes('wu') && x.att.includes('wei')))).toBe(false);
+    expect(s.attacks.includes(atk)).toBe(true);
+    setScenario('warring');
+  });
+});
