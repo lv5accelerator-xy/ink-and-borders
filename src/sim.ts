@@ -525,11 +525,12 @@ function stepAttacks(s: State, world: World) {
     }
     // 攻势受挫：兵力远逊、毫无进展时，残部自行撤回，免得空耗
     a.stall = r < 0.5 && a.progress <= 0.001 && o === undefined ? (a.stall ?? 0) + 1 : 0;
-    // 久攻不下：每 CREEP_TICKS 刻检查一次，推进不足 3% 也算受挫（守军不断增援时会这样）
+    // 久攻不下：每 CREEP_TICKS 刻检查一次，推进不足 3% 也算受挫（守军不断增援时会这样）。
+    // 只管电脑；玩家的进攻打到一半被压住时，撤不撤由玩家自己决定。
     a.age = (a.age ?? 0) + 1;
     let creeping = false;
     if (a.age % CREEP_TICKS === 0) {
-      creeping = o === undefined && a.progress - (a.snap ?? 0) < 0.03;
+      creeping = a.by !== s.player && o === undefined && a.progress - (a.snap ?? 0) < 0.03;
       a.snap = a.progress;
     }
     if ((a.stall >= STALL_TICKS || creeping) && a.troops > 1) {

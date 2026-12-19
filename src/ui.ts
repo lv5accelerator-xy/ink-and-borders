@@ -179,7 +179,7 @@ export class UI {
     set('v-ratio', `${Math.round(this.host.ratio * 100)}%`);
     for (const a of s.attacks) if (a.by === s.player) {
       const rv = rivalsOf(s, a);
-      set(`atk-${a.id}`, `${formatTroops(a.troops)} · ${Math.floor(a.progress * 100)}%${rv.length ? ` · 与${rv.map((o) => s.nations[o.by].name).join('、')}交锋` : (a.stall ?? 0) > 15 ? ' · 受挫，将撤回' : ''}`);
+      set(`atk-${a.id}`, `${formatTroops(a.troops)} · ${Math.floor(a.progress * 100)}%${rv.length ? ` · 与${rv.map((o) => s.nations[o.by].name).join('、')}交锋` : (a.stall ?? 0) > 15 ? ' · 受挫，将撤回' : a.troops < defenseOf(s, this.host.world, a.target) * 0.5 ? ' · 敌军势大，正被压回' : ''}`);
     }
     for (const a of this.threats(s)) set(`thr-${a.id}`, `${formatTroops(a.troops)} · ${Math.floor(a.progress * 100)}%`);
     const sel = this.host.selected;

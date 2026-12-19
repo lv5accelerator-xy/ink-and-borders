@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { buildWorld } from '../src/world';
-import { newGame, step, applyPeace, joinWar, refuseCall, TICKS_PER_MONTH, realmShare, reinforce, recallGuard, launchAttack, rivalsOf, guardCap, troopCap, troopRegen, graceMult, STALL_TICKS, traitOf, attackMult, lootOf, momentumOf, continueConquest, remainingRivals, type State } from '../src/sim';
+import { newGame, step, applyPeace, joinWar, refuseCall, TICKS_PER_MONTH, realmShare, reinforce, recallGuard, launchAttack, rivalsOf, guardCap, troopCap, troopRegen, graceMult, STALL_TICKS, CREEP_TICKS, defenseOf, traitOf, attackMult, lootOf, momentumOf, continueConquest, remainingRivals, type State } from '../src/sim';
 import { runAI } from '../src/ai';
 import { SCENARIOS, setScenario, battleYear } from '../src/scenario';
 import { battleState } from '../src/sim';
@@ -294,5 +294,30 @@ describe('battle chronicles follow the calendar', () => {
     } finally {
       setScenario('warring');
     }
+  });
+});
+
+describe('attacks pushed back by reinforcements', () => {
+  /** 赵军先占上风，打到一半秦军大举增援，把攻势压住 */
+  function pushedBack(player: string) {
+    const s = newGame(world, player, 'normal', 5);
+    const target = s.provs.findIndex((p, i) => p.controller === 'qin' && world.provs[i].neighbors.some((n) => s.provs[n].controller === 'zhao'));
+    s.nations.zhao.troops = 50000;
+    s.nations.qin.troops = troopCap(s, world, 'qin');
+    const a = launchAttack(s, world, 'zhao', target, defenseOf(s, world, target) * 1.5)!;
+    for (let t = 0; t < 60; t++) { step(s, world); s.events.length = 0; }
+    const mid = a.progress;
+    // 增援到攻方兵力只剩守备的 45% 左右
+    s.provs[target].guard += (a.troops / 0.45 - defenseOf(s, world, target)) / 1.8 / 1.5;
+    for (let t = 0; t < CREEP_TICKS * 2; t++) { step(s, world); s.events.length = 0; }
+    return { s, a, mid };
+  }
+  test('the player decides whether to pull back; the computer gives up on its own', () => {
+    const mine = pushedBack('zhao');
+    expect(mine.mid).toBeGreaterThan(0.1);
+    expect(mine.a.progress).toBeGreaterThan(0);
+    expect(mine.s.attacks.includes(mine.a)).toBe(true);
+    const ai = pushedBack('qin');
+    expect(ai.s.attacks.includes(ai.a)).toBe(false);
   });
 });
