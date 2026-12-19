@@ -98,3 +98,10 @@ export function yearLabel(y: number) { return y < 0 ? `前${-y}` : `${y}`; }
 
 /** 剧本起讫，如“前260年—前221年”。 */
 export function spanLabel(sc: ScenarioDef) { return `${yearLabel(sc.start)}年—${yearLabel(sc.end)}年`; }
+
+/** 战役纪事里的年份：取第一个括号里的年份，“前260年”记为 -260。 */
+export function battleYear(text: string): number | null {
+  const m = /（(前)?(\d+)/.exec(text);
+  if (!m) return null;
+  return m[1] ? -Number(m[2]) : Number(m[2]);
+}

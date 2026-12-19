@@ -175,3 +175,4 @@ aside.right { right: 8px; width: 268px; background: var(--panel); border-radius:
 .nm.foe { color: #b8231d; font-weight: 700; }
 .nm.ally { color: #1f55b8; font-weight: 700; }
 .stat small.full { color: var(--muted); }
+blockquote.battle.future { opacity: 0.7; }

@@ -1,5 +1,5 @@
 // 游戏规则与状态推进。状态是纯数据（可直接存档），World 是只读的地理。
-import { BATTLES, INITIAL_ALLIANCES, INITIAL_INFAMY, INITIAL_WARS, NATIONS, OPINIONS, SCENARIO, SEEDS, START_YEAR, END_YEAR, TRAITS, yearLabel, type Personality } from './scenario';
+import { BATTLES, INITIAL_ALLIANCES, INITIAL_INFAMY, INITIAL_WARS, NATIONS, OPINIONS, SCENARIO, SEEDS, START_YEAR, END_YEAR, TRAITS, battleYear, yearLabel, type Personality } from './scenario';
 import type { World } from './world';
 
 export const TPS = 10; // 每秒逻辑帧（1 倍速）
@@ -92,6 +92,25 @@ export function dateLabel(month: number): string {
   let year = START_YEAR + Math.floor(month / 12);
   if (START_YEAR < 0 && year >= 0) year += 1; // 没有公元 0 年
   return `${year < 0 ? yearLabel(year) : START_YEAR < 0 ? `公元${year}` : year}年${(month % 12) + 1}月`;
+}
+
+/** 当前的公历年份（公元前为负）。 */
+export function currentYear(s: State) {
+  let y = START_YEAR + Math.floor(s.month / 12);
+  if (START_YEAR < 0 && y >= 0) y += 1;
+  return y;
+}
+
+/**
+ * 战役纪事此时是否该弹出：开局之前的旧战役随时可作古战场纪事；
+ * 开局之后才发生的战役，要等到那一年（含）以后才触发，免得赤壁刚打就弹出夷陵。
+ */
+export function battleState(s: State, provId: string): 'none' | 'past' | 'due' | 'future' {
+  const text = BATTLES[provId];
+  if (!text) return 'none';
+  const y = battleYear(text);
+  if (y === null || y < START_YEAR) return 'past';
+  return currentYear(s) >= y ? 'due' : 'future';
 }
 
 export function log(s: State, text: string, kind: LogEntry['kind'] = 'info') {
@@ -433,7 +452,8 @@ function setController(s: State, world: World, p: number, by: string) {
     const what = pr.owner === by ? `收复${provName(world, p)}` : `${nameOf(s, by)}攻占${provName(world, p)}`;
     log(s, what, by === s.player ? 'good' : 'bad');
   }
-  if (BATTLES[world.provs[p].id] && !s.battlesSeen.includes(p) && prev && pr.owner !== null) {
+  const bs = battleState(s, world.provs[p].id);
+  if ((bs === 'past' || bs === 'due') && !s.battlesSeen.includes(p) && prev && pr.owner !== null) {
     s.battlesSeen.push(p);
     s.events.push({ id: s.nextId++, kind: 'battle', prov: p });
   }

@@ -1,10 +1,10 @@
 // 界面：开局、顶栏、城邑与外交面板、战争与议和、事件弹窗、结局。
-import { BATTLES, NATIONS, PLAYABLE, END_YEAR, SCENARIOS, scenarioById, setScenario, spanLabel, yearLabel } from './scenario';
+import { BATTLES, NATIONS, PLAYABLE, END_YEAR, SCENARIOS, battleYear, scenarioById, setScenario, spanLabel, yearLabel } from './scenario';
 import {
   COST, RECRUIT_COST, graceLeft, remainingRivals, continueConquest, CLAIM_MONTHS, totalMonths, WIN_SHARE,
   type Building, type Difficulty, type PlayerEvent, type State,
   allianceAcceptance, allied, alliesOf, applyPeace, atWar, breakAlliance, build, buildCost, canAttack,
-  claimPending, dateLabel, declareWar, defenseOf, fabricateClaim, hasClaim, joinWar, launchAttack, makeAlliance,
+  battleState, claimPending, dateLabel, declareWar, defenseOf, fabricateClaim, hasClaim, joinWar, launchAttack, makeAlliance,
   monthlyIncome, nameOf, overextension, peaceAcceptable, peaceCost, provinceCost, realmShare, recruit, refuseCall,
   retreat, sendGift, sideOf, troopCap, troopRegen, momentumOf, traitOf, MOMENTUM_STEP, TPS, truceUntil, warScore, warsOf, reinforce, recallGuard, incomingAttacks, rivalsOf, guardCap,
 } from './sim';
@@ -267,7 +267,11 @@ export class UI {
       <dt>守备</dt><dd id="v-def">约 ${formatTroops(defenseOf(s, w, p))}</dd><dt>建筑</dt><dd>${blds.join('、') || '无'}</dd>
       ${pr.guard > 0 || pr.controller === s.player ? `<dt>驻军</dt><dd id="v-guard" title="驻军 / 此城可驻上限。驻军不占兵力上限，但全国驻军合计不超过兵力上限。">${pr.controller === s.player ? `${formatTroops(pr.guard)} / ${formatTroops(guardCap(s, w, p))}` : formatTroops(pr.guard)}</dd>` : ''}</dl>`);
     const battle = BATTLES[g.id];
-    if (battle) parts.push(`<blockquote class="battle">⚔ ${esc(battle)}</blockquote>`);
+    if (battle) {
+      const bs = battleState(s, g.id);
+      const tag = bs === 'past' ? '<b>古战场</b> ' : bs === 'future' ? `<small class="muted">（此战发生在${yearLabel(battleYear(battle)!)}年，届时在此交战才会重演）</small><br>` : '';
+      parts.push(`<blockquote class="battle ${bs}">⚔ ${tag}${esc(battle)}</blockquote>`);
+    }
 
     // 军事
     const ca = canAttack(s, w, s.player, p);
@@ -415,7 +419,7 @@ export class UI {
       case 'battle': {
         const g = w.provs[e.prov];
         const pr = s.provs[e.prov];
-        body = `<h2>⚔ ${esc(g.name)}易手</h2><p>${nameOf(s, pr.controller)}攻占${esc(g.name)}。</p><blockquote class="battle">${esc(BATTLES[g.id] ?? '')}</blockquote>`;
+        body = `<h2>⚔ ${battleState(s, g.id) === 'past' ? '古战场 · ' : ''}${esc(g.name)}易手</h2><p>${nameOf(s, pr.controller)}攻占${esc(g.name)}。</p><blockquote class="battle">${esc(BATTLES[g.id] ?? '')}</blockquote>`;
         actions = `<button class="btn" data-a="ev-goto" data-id="${e.prov}">看看</button><button class="btn primary" data-a="ev-ok">知道了</button>`; break;
       }
       case 'coalition': {

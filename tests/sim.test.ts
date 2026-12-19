@@ -2,7 +2,8 @@ import { describe, expect, test } from 'vitest';
 import { buildWorld } from '../src/world';
 import { newGame, step, applyPeace, joinWar, refuseCall, TICKS_PER_MONTH, realmShare, reinforce, recallGuard, launchAttack, rivalsOf, guardCap, troopCap, troopRegen, graceMult, STALL_TICKS, traitOf, attackMult, lootOf, momentumOf, continueConquest, remainingRivals, type State } from '../src/sim';
 import { runAI } from '../src/ai';
-import { SCENARIOS, setScenario } from '../src/scenario';
+import { SCENARIOS, setScenario, battleYear } from '../src/scenario';
+import { battleState } from '../src/sim';
 
 const world = buildWorld();
 
@@ -261,4 +262,37 @@ describe('scenarios', () => {
       }
     }, 60000);
   }
+});
+
+describe('battle chronicles follow the calendar', () => {
+  test('every battle has a year', () => {
+    for (const sc of SCENARIOS) for (const [id, text] of Object.entries(sc.battles)) expect(battleYear(text), `${sc.id} ${id}`).not.toBeNull();
+  });
+
+  test('in the Red Cliffs scenario, Yiling waits for 222 while Red Cliffs fires at once', () => {
+    setScenario('sanguo');
+    try {
+      const w = buildWorld();
+      const s = newGame(w, 'shu', 'normal', 1);
+      expect(battleState(s, 'chibi')).toBe('due');
+      expect(battleState(s, 'yiling')).toBe('future');
+      expect(battleState(s, 'guandu')).toBe('past');
+      // 刘备在 208 年攻下夷陵，不应弹出夷陵之战
+      const yl = w.byId.get('yiling')!;
+      s.provs[yl].controller = 'wei';
+      const nb = w.provs[yl].neighbors.find((n) => s.provs[n].owner !== null)!;
+      s.provs[nb].owner = 'shu'; s.provs[nb].controller = 'shu';
+      s.wars.push({ id: 900, name: 't', att: ['shu'], def: ['wei'], start: 0 });
+      s.nations.shu.troops = 50000;
+      const a = launchAttack(s, w, 'shu', yl, 40000);
+      expect(a).toBeTruthy();
+      for (let t = 0; t < 600 && s.provs[yl].controller !== 'shu'; t++) { step(s, w); s.events = s.events.filter((e) => e.kind === 'battle'); }
+      expect(s.provs[yl].controller).toBe('shu');
+      expect(s.events.some((e) => e.kind === 'battle')).toBe(false);
+      s.month = (222 - 208) * 12;
+      expect(battleState(s, 'yiling')).toBe('due');
+    } finally {
+      setScenario('warring');
+    }
+  });
 });
