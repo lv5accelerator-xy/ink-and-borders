@@ -25,6 +25,18 @@ const gameAudio = new GameAudio();
 const audioEvents = new AudioEvents();
 
 let state: State | null = null;
+// 开局画面背景：剧本开局形势，镜头缓缓移动
+let preview: State | null = null;
+let previewKey = '';
+let camGoal: { x: number; y: number; zoom: number } | null = null;
+let drift = true;
+function goalFor(cx: number, cy: number, zf: number) {
+  const keep = { ...renderer.cam };
+  renderer.focus(cx, cy, zf);
+  const g = { ...renderer.cam };
+  Object.assign(renderer.cam, keep);
+  return g;
+}
 let lastSpeed = 1;
 let lastSavedYear = -1;
 // 档位 1–5：3× 相当于原来的 1×（每秒 TPS 刻），1× 为其三分之一
@@ -57,7 +69,7 @@ const host: UIHost = {
     host.selected = state.nations[player].capital;
     lastSavedYear = 0;
     saveGame(state);
-    start();
+    start(true);
   },
   continueGame() {
     state = loadGame();
@@ -77,6 +89,25 @@ const host: UIHost = {
     renderer.clamp();
     ui.showMenu();
   },
+  preview(scenario, pick) {
+    const key = `${scenario}:${pick ?? ''}`;
+    if (!preview || previewKey !== key) {
+      const first = previewKey.split(':')[0] !== scenario;
+      useWorld(scenario);
+      const sc = setScenario(scenario);
+      const who = pick ?? sc.nations.find((n) => !n.minor)!.id;
+      preview = createGame(world, who, 'normal', 1);
+      previewKey = key;
+      drift = !pick;
+      const cap = world.provs[preview.nations[who].capital];
+      camGoal = pick ? goalFor(cap.cx, cap.cy, 1.8) : goalFor(world.W / 2, world.H / 2, 1.25);
+      if (first) Object.assign(renderer.cam, camGoal);
+    }
+    return preview;
+  },
+  music() { gameAudio.showMenu(); },
+  unlockAudio() { void gameAudio.unlock(); },
+  audioPref(key, toggle) { return gameAudio.pref(key, toggle); },
   focusProv(p) {
     const g = world.provs[p];
     renderer.focus(g.cx, g.cy, Math.max(2, renderer.cam.zoom / renderer.fitZoom()));
@@ -93,21 +124,16 @@ const ui = new UI(host);
 ui.loadLayout();
 gameAudio.mount(document.getElementById('audio-controls')!);
 gameAudio.showMenu();
-// Wait for a real menu interaction before starting browser audio. Pick/difficulty
-// changes keep the same loop; Start and Continue unlock their scenario directly.
-document.getElementById('modal-root')!.addEventListener('click', e => {
-  if (!e.isTrusted || state || !(e.target instanceof Element)) return;
-  const button = e.target.closest('.menu button, .menu summary');
-  if (button && !button.matches('[data-a=start], [data-a=continue]')) void gameAudio.unlock();
-}, { capture: true });
+// 第一次点击开局画面（“点击任意处开始”）时才解锁浏览器音频，见 ui 的 gate。
 
-function start() {
+function start(fresh = false) {
+  preview = null; previewKey = ''; camGoal = null;
   if (state) { audioEvents.reset(state); gameAudio.enter(state.scenario); void gameAudio.unlock(); }
-  ui.enterGame();
+  ui.enterGame(fresh);
   const cap = world.provs[state!.nations[state!.player].capital];
   renderer.focus(cap.cx, cap.cy, 2.2);
   host.setSpeed(0); // 开局先暂停，看清局势
-  ui.toast('已暂停。看清局势后按 1 或点 1× 开始。');
+  if (!fresh) ui.toast('已暂停。看清局势后按 1 或点 1× 开始。');
 }
 
 // ---------- 循环 ----------
@@ -132,7 +158,16 @@ function loop(now: number) {
     const { ended, pressured, cue } = audioEvents.update(state);
     gameAudio.update(ended, pressured, cue);
   }
-  renderer.draw(state, host.selected, now);
+  if (!state && camGoal) {
+    // 开局画面：镜头滑向目标，看全图时缓缓漂移
+    const k = 1 - Math.exp(-dt * 2.2);
+    const t = now / 1000;
+    const gx = camGoal.x + (drift ? Math.sin(t * 0.07) * 40 : 0), gy = camGoal.y + (drift ? Math.cos(t * 0.05) * 22 : 0);
+    renderer.cam.x += (gx - renderer.cam.x) * k;
+    renderer.cam.y += (gy - renderer.cam.y) * k;
+    renderer.cam.zoom += (camGoal.zoom - renderer.cam.zoom) * k;
+  }
+  renderer.draw(state ?? preview, state ? host.selected : -1, now);
   ui.frame();
   requestAnimationFrame(loop);
 }

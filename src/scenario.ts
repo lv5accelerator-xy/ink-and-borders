@@ -58,6 +58,9 @@ export interface ScenarioDef {
 
 export const SCENARIOS: ScenarioDef[] = [WARRING, CHUHAN, SANGUO, SUIMO];
 
+/** 剧本里可以执掌的势力（非小国）。 */
+export function playableOf(sc: ScenarioDef) { return sc.nations.filter((n) => !n.minor); }
+
 export let SCENARIO: ScenarioDef = WARRING;
 export let NATIONS: NationDef[] = WARRING.nations;
 export let PLAYABLE: string[] = [];

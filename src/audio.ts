@@ -51,6 +51,7 @@ export class GameAudio {
   private pressure = false;
   private pressureSince = 0;
   private lastPressure = false;
+  private painters: (() => void)[] = [];
 
   constructor() {
     try {
@@ -66,6 +67,7 @@ export class GameAudio {
       el.type = 'button';
       const paint = () => { el.textContent = label + (this[key] ? ' 开' : ' 关'); el.setAttribute('aria-pressed', String(this[key])); };
       paint();
+      this.painters.push(paint);
       el.addEventListener('click', () => {
         this[key] = !this[key]; paint();
         try { localStorage.setItem(prefKey, JSON.stringify({ music: this.music, effects: this.effects })); } catch {}
@@ -75,6 +77,18 @@ export class GameAudio {
       parent.append(el);
     };
     make('音乐', 'music'); make('音效', 'effects');
+  }
+
+  /** 读或切换一项设置（音乐、音效），角落的按钮会跟着刷新。 */
+  pref(key: 'music' | 'effects', toggle = false) {
+    if (toggle) {
+      this[key] = !this[key];
+      try { localStorage.setItem(prefKey, JSON.stringify({ music: this.music, effects: this.effects })); } catch {}
+      for (const p of this.painters) p();
+      void this.unlock();
+      this.mix();
+    }
+    return this[key];
   }
 
   async unlock() {

@@ -1,5 +1,5 @@
 // 界面：开局、顶栏、城邑与外交面板、战争与议和、事件弹窗、结局。
-import { BATTLES, NATIONS, PLAYABLE, END_YEAR, SCENARIOS, battleYear, scenarioById, setScenario, spanLabel, yearLabel } from './scenario';
+import { BATTLES, NATIONS, PLAYABLE, END_YEAR, SCENARIOS, battleYear, playableOf, scenarioById, setScenario, spanLabel, yearLabel } from './scenario';
 import {
   COST, RECRUIT_COST, graceLeft, remainingRivals, continueConquest, CLAIM_MONTHS, totalMonths, WIN_SHARE,
   type Building, type Difficulty, type PlayerEvent, type State, type War,
@@ -32,6 +32,12 @@ export interface UIHost {
   save(): boolean;
   quitToMenu(): void;
   focusProv(p: number): void;
+  /** 开局画面背景：把某剧本的开局形势画在地图上，镜头缓缓移到所选之国；pick 为空则看全图。 */
+  preview(scenario: string, pick: string | null): State;
+  /** 开局画面一路循环主题曲（bgm/menu.ogg），换剧本、换国都不重播。 */
+  music(): void;
+  unlockAudio(): void;
+  audioPref(key: 'music' | 'effects', toggle?: boolean): boolean;
 }
 
 function terrainName(rough: number) {
@@ -63,6 +69,7 @@ export class UI {
   private endShown = false;
   private peaceWar: number | null = null;
   private screen: 'menu' | 'game' = 'menu';
+  private page: 'gate' | 'title' | 'scenario' | 'nation' | 'settings' | 'howto' = 'gate';
   private menuDiff: Difficulty = 'normal';
   private menuPick = 'qin';
   private menuScenario = 'warring';
@@ -78,6 +85,10 @@ export class UI {
     document.body.appendChild(this.toastEl);
     this.hud.addEventListener('click', (e) => this.onClick(e));
     this.modal.addEventListener('click', (e) => this.onClick(e));
+    // 第一屏按任意键也能进
+    window.addEventListener('keydown', () => {
+      if (this.screen === 'menu' && this.page === 'gate') { this.host.unlockAudio(); this.page = 'title'; this.renderFront(); }
+    });
     this.hud.addEventListener('input', (e) => {
       const t = e.target as HTMLInputElement;
       if (t.id === 'ratio') { this.host.setRatio(Number(t.value) / 100); this.live(); }
@@ -94,6 +105,7 @@ export class UI {
 
   // ---------- 开局 ----------
 
+  /** 开局画面入口（回到开局画面也走这里）。第一次打开先停在“点击开始”，好让浏览器允许播放主题曲。 */
   showMenu() {
     this.screen = 'menu';
     this.endShown = false;
@@ -101,32 +113,128 @@ export class UI {
     this.peaceWar = null;
     this.hud.innerHTML = '';
     this.sig = '';
+    if (this.page !== 'gate') this.page = 'title';
+    this.renderFront();
+  }
+
+  private renderFront() {
+    const page = this.page;
+    if (page === 'gate' || page === 'title' || page === 'settings' || page === 'howto') {
+      this.host.preview(this.menuScenario, null);
+    } else {
+      this.host.preview(this.menuScenario, page === 'nation' ? this.menuPick : null);
+    }
+    this.host.music();
+    const body = page === 'scenario' ? this.scenarioPage() : page === 'nation' ? this.nationPage()
+      : page === 'settings' ? this.settingsPage() : page === 'howto' ? this.howtoPage() : this.titlePage(page === 'gate');
+    document.body.classList.add('on-front');
+    this.modal.className = 'show front';
+    this.modal.innerHTML = `<div class="front-screen ${page}" ${page === 'gate' ? 'data-a="gate"' : ''}>${body}</div>`;
+  }
+
+  private titlePage(gate: boolean) {
     const save = this.host.hasSave();
-    // 开局画面上看哪个剧本，就让国家列表切到哪个剧本（此时没有对局在进行）
+    const saveSc = save ? scenarioById(save.scenario) : null;
+    const saveNation = saveSc?.nations.find((n) => n.id === save!.player);
+    const saveDate = save && saveSc ? `${yearLabel(saveSc.start + Math.floor(save.month / 12))}年` : '';
+    const items = gate ? `<button class="press" data-a="gate">— 点击任意处开始 —</button>` : `<nav class="title-menu">
+        ${save && saveSc ? `<button data-a="continue"><b>继续征程</b><small>${esc(saveSc.era)} · ${esc(saveNation?.full ?? '')} · ${saveDate}</small></button>` : ''}
+        <button data-a="front" data-id="scenario"><b>新的征程</b><small>${SCENARIOS.length} 个剧本，自 ${esc(SCENARIOS[0].era)} 至 ${esc(SCENARIOS[SCENARIOS.length - 1].era)}</small></button>
+        <button data-a="front" data-id="howto"><b>兵法要略</b><small>怎么玩</small></button>
+        <button data-a="front" data-id="settings"><b>设置</b><small>音乐与音效</small></button>
+      </nav>`;
+    return `<div class="ink-veil"></div>
+      <div class="title-block">
+        <div class="stamp">争</div>
+        <h1 class="logo">山河争色</h1>
+        <p class="en">INK &amp; BORDERS</p>
+        <p class="tagline">执一国之印　染万里山河</p>
+      </div>
+      ${items}
+      <footer class="front-foot">单机大战略 · 战国 · 楚汉 · 三国 · 隋唐</footer>`;
+  }
+
+  private backBar(title: string, to: string, sub = '') {
+    return `<header class="front-bar"><button class="back" data-a="front" data-id="${to}">‹ 返回</button><h2>${title}</h2><span class="sub">${sub}</span></header>`;
+  }
+
+  private scenarioPage() {
+    const glyph: Record<string, string> = { warring: '战', chuhan: '楚', sanguo: '三', suimo: '隋' };
+    const cards = SCENARIOS.map((x) => `<button class="scroll ${x.id === this.menuScenario ? 'on' : ''}" data-a="scen-go" data-id="${x.id}" data-hover="scen" style="--tint:${playableOf(x)[0]?.color ?? '#a3322a'}">
+        <span class="glyph">${glyph[x.id] ?? esc(x.era.slice(0, 1))}</span>
+        <span class="era">${esc(x.era)}</span>
+        <b class="name">${esc(x.name)}</b>
+        <span class="years">${spanLabel(x)}</span>
+        <span class="intro">${esc(x.intro)}</span>
+        <span class="meta">可选势力 ${playableOf(x).length} · 经典战役 ${Object.keys(x.battles).length}</span>
+        <span class="seals">${playableOf(x).map((d) => `<i style="background:${d.color}" title="${esc(d.full)}">${esc(d.name)}</i>`).join('')}</span>
+      </button>`).join('');
+    return `<div class="ink-veil light"></div>${this.backBar('选择剧本', 'title', '指尖所向，即是天下')}<div class="scrolls">${cards}</div>`;
+  }
+
+  private nationPage() {
     const sc = setScenario(this.menuScenario);
     if (!PLAYABLE.includes(this.menuPick)) this.menuPick = PLAYABLE[0];
-    const saveSc = save ? scenarioById(save.scenario) : null;
-    const cards = PLAYABLE.map((id) => {
-      const d = NATIONS.find((n) => n.id === id)!;
-      return `<button class="state-card ${id === this.menuPick ? 'on' : ''}" data-a="pick" data-id="${id}">
-        <span class="seal" style="background:${d.color}">${d.name}</span>
-        <span class="state-text"><b>${d.full}</b><small>${esc(d.blurb)}</small>${traitOf(null, id).name ? `<small class="trait">国策「${esc(traitOf(null, id).name)}」：${traitOf(null, id).lines.map(esc).join('，')}</small>` : ''}</span></button>`;
-    }).join('');
+    const s = this.host.preview(this.menuScenario, this.menuPick);
+    const w = this.host.world;
+    const id = this.menuPick;
+    const d = NATIONS.find((n) => n.id === id)!;
+    const t = traitOf(null, id);
+    const cities = s.provs.filter((p) => p.owner === id).length;
+    const share = realmShare(s, w, id);
+    const wars = s.wars.filter((x) => x.att.includes(id) || x.def.includes(id));
+    const foes = [...new Set(wars.flatMap((x) => (x.att.includes(id) ? x.def : x.att)))];
+    const pals = alliesOf(s, id);
+    const ranked = PLAYABLE.slice().sort((a, b) => realmShare(s, w, b) - realmShare(s, w, a));
+    const rank = ranked.indexOf(id) / Math.max(1, ranked.length - 1);
+    const hard = Math.min(4, Math.round(rank * 3) + (foes.length ? 1 : 0)) + 1;
+    const hardWord = ['从容', '平稳', '吃力', '艰险', '九死一生'][hard - 1];
+    const rail = PLAYABLE.map((x) => { const n = NATIONS.find((y) => y.id === x)!; return `<button class="seal-btn ${x === id ? 'on' : ''}" data-a="pick" data-id="${x}" title="${esc(n.full)}"><i style="background:${n.color}">${esc(n.name)}</i><small>${esc(n.full)}</small></button>`; }).join('');
     const diffs: [Difficulty, string, string][] = [['easy', '易', '你兵力收入多两成半，电脑偏弱'], ['normal', '常', '你兵力收入多一成'], ['hard', '难', '电脑兵力与收入加成']];
-    this.modal.innerHTML = `<div class="menu">
-      <header><h1>山河争色</h1><p class="sub">${esc(sc.era)} · ${esc(sc.name)} · ${spanLabel(sc)}</p></header>
-      ${save && saveSc ? `<button class="btn primary wide" data-a="continue">继续上局（${esc(saveSc.name)} · ${esc(saveSc.nations.find((n) => n.id === save.player)?.full ?? '')}）</button>` : ''}
-      <h2>剧本</h2>
-      <div class="seg scen">${SCENARIOS.map((x) => `<button class="${x.id === sc.id ? 'on' : ''}" data-a="scen" data-id="${x.id}">${esc(x.era)} · ${esc(x.name)}<small>${spanLabel(x)}</small></button>`).join('')}</div>
-      <p class="muted small intro">${esc(sc.intro)}</p>
-      <h2>择一国而执之</h2>
-      <div class="state-grid">${cards}</div>
-      <h2>难度</h2>
-      <div class="seg">${diffs.map(([k, t, tip]) => `<button class="${k === this.menuDiff ? 'on' : ''}" data-a="diff" data-id="${k}" title="${tip}">${t}<small>${tip}</small></button>`).join('')}</div>
-      <button class="btn primary wide big" data-a="start">开局</button>
-      <details class="howto"><summary>怎么玩</summary>${this.howto()}</details>
-    </div>`;
-    this.modal.className = 'show';
+    return `${this.backBar(`${esc(sc.era)} · ${esc(sc.name)}`, 'scenario', `${spanLabel(sc)}　择一国而执之`)}
+      <div class="rail">${rail}</div>
+      <aside class="dossier" style="--tint:${d.color}">
+        <div class="head"><span class="big-seal" style="background:${d.color}">${esc(d.name)}</span><div><h3>${esc(d.full)}</h3><p class="hard">开局形势 <b>${'◆'.repeat(hard)}${'◇'.repeat(5 - hard)}</b> ${hardWord}</p></div></div>
+        <p class="blurb">${esc(d.blurb)}</p>
+        ${t.name ? `<div class="policy"><h4>国策「${esc(t.name)}」</h4><ul>${t.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul></div>` : '<div class="policy none"><h4>无国策</h4><p>没有国策加成，全凭运筹。</p></div>'}
+        <dl class="facts"><dt>城邑</dt><dd>${cities} 座</dd><dt>疆域</dt><dd>${(share * 100).toFixed(1)}%</dd><dt>兵力</dt><dd>约 ${formatTroops(s.nations[id].troops)}</dd><dt>国库</dt><dd>${Math.round(s.nations[id].gold)} 金</dd>
+          <dt>盟友</dt><dd>${pals.map((x) => esc(s.nations[x].name)).join('、') || '无'}</dd><dt>交战</dt><dd class="${foes.length ? 'down' : ''}">${foes.map((x) => esc(s.nations[x].name)).join('、') || '无'}</dd></dl>
+        <div class="diff"><span>难度</span><div class="seg">${diffs.map(([k, tt, tip]) => `<button class="${k === this.menuDiff ? 'on' : ''}" data-a="diff" data-id="${k}" title="${tip}">${tt}</button>`).join('')}</div></div>
+        <p class="muted small">${diffs.find(([k]) => k === this.menuDiff)![2]}</p>
+        <button class="go" data-a="start">执掌${esc(d.name)} · 开局</button>
+      </aside>`;
+  }
+
+  private settingsPage() {
+    const row = (key: 'music' | 'effects', label: string, tip: string) => {
+      const on = this.host.audioPref(key);
+      return `<div class="set-row"><div><b>${label}</b><small>${tip}</small></div><button class="toggle ${on ? 'on' : ''}" data-a="audio-pref" data-id="${key}">${on ? '开' : '关'}</button></div>`;
+    };
+    return `<div class="ink-veil"></div>${this.backBar('设置', 'title')}<div class="sheet">
+      ${row('music', '音乐', '开局画面的主题曲与各剧本配乐')}
+      ${row('effects', '音效', '宣战、告急、破城、胜败')}
+      <p class="muted small">设置存在本机浏览器里。</p></div>`;
+  }
+
+  private howtoPage() {
+    return `<div class="ink-veil"></div>${this.backBar('兵法要略', 'title', '怎么玩')}<div class="sheet howto">${this.howto()}</div>`;
+  }
+
+  /** 开局后的序幕：剧本、年月与开场形势，点一下进入。 */
+  private showPrologue(s: State) {
+    const sc = scenarioById(s.scenario);
+    const me = s.nations[s.player];
+    this.modal.className = 'show front';
+    this.modal.innerHTML = `<div class="front-screen prologue" data-a="prologue-go">
+      <div class="ink-veil"></div>
+      <div class="pro-card">
+        <p class="era">${esc(sc.era)} · ${esc(sc.name)}</p>
+        <h2>${dateLabel(0)}</h2>
+        <p class="open">${esc(sc.opening)}</p>
+        <p class="you"><i style="background:${me.color}">${esc(me.name)}</i>你执掌${esc(me.full)}</p>
+        ${traitOf(s, s.player).name ? `<p class="pol">国策「${esc(traitOf(s, s.player).name)}」</p>` : ''}
+        <button class="go">运筹帷幄</button>
+      </div></div>`;
   }
 
   private howto() {
@@ -149,13 +257,16 @@ export class UI {
 
   // ---------- 主界面 ----------
 
-  enterGame() {
+  enterGame(prologue = false) {
     this.screen = 'game';
+    document.body.classList.remove('on-front');
     this.modal.className = '';
     this.modal.innerHTML = '';
     this.sig = '';
     this.endShown = false;
     this.eventShown = -1;
+    const s = this.host.state();
+    if (prologue && s) this.showPrologue(s);
   }
 
   /** 每帧调用：数值类文字直接更新，面板结构只在关键状态变化时重建。 */
@@ -545,9 +656,13 @@ export class UI {
     const s = this.host.state();
     const w = this.host.world;
     switch (a) {
-      case 'pick': this.menuPick = id; this.showMenu(); return;
-      case 'diff': this.menuDiff = id as Difficulty; this.showMenu(); return;
-      case 'scen': this.menuScenario = id; this.showMenu(); return;
+      case 'gate': this.host.unlockAudio(); this.page = 'title'; this.renderFront(); return;
+      case 'front': this.page = id as typeof this.page; this.renderFront(); return;
+      case 'scen-go': this.menuScenario = id; setScenario(id); if (!PLAYABLE.includes(this.menuPick)) this.menuPick = PLAYABLE[0]; this.page = 'nation'; this.renderFront(); return;
+      case 'audio-pref': this.host.audioPref(id as 'music' | 'effects', true); this.renderFront(); return;
+      case 'prologue-go': this.closeModal(); this.toast('已暂停。看清局势后按 1 或点 1× 开始。'); return;
+      case 'pick': this.menuPick = id; this.renderFront(); return;
+      case 'diff': this.menuDiff = id as Difficulty; this.renderFront(); return;
       case 'start': this.host.newGame(this.menuPick, this.menuDiff, this.menuScenario); return;
       case 'continue': this.host.continueGame(); return;
     }
