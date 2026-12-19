@@ -6,7 +6,7 @@ import {
   allianceAcceptance, allied, alliesOf, applyPeace, atWar, breakAlliance, build, buildCost, canAttack,
   claimPending, dateLabel, declareWar, defenseOf, fabricateClaim, hasClaim, joinWar, launchAttack, makeAlliance,
   monthlyIncome, nameOf, overextension, peaceAcceptable, peaceCost, provinceCost, realmShare, recruit, refuseCall,
-  retreat, sendGift, sideOf, troopCap, troopRegen, TPS, truceUntil, warScore, warsOf, reinforce, recallGuard, incomingAttacks, rivalsOf, guardCap,
+  retreat, sendGift, sideOf, troopCap, troopRegen, momentumOf, traitOf, MOMENTUM_STEP, TPS, truceUntil, warScore, warsOf, reinforce, recallGuard, incomingAttacks, rivalsOf, guardCap,
 } from './sim';
 import { formatTroops } from './render';
 import type { World } from './world';
@@ -93,7 +93,7 @@ export class UI {
       const d = NATIONS.find((n) => n.id === id)!;
       return `<button class="state-card ${id === this.menuPick ? 'on' : ''}" data-a="pick" data-id="${id}">
         <span class="seal" style="background:${d.color}">${d.name}</span>
-        <span class="state-text"><b>${d.full}</b><small>${esc(d.blurb)}</small></span></button>`;
+        <span class="state-text"><b>${d.full}</b><small>${esc(d.blurb)}</small>${traitOf(null, id).name ? `<small class="trait">国策「${esc(traitOf(null, id).name)}」：${traitOf(null, id).lines.map(esc).join('，')}</small>` : ''}</span></button>`;
     }).join('');
     const diffs: [Difficulty, string, string][] = [['easy', '易', '电脑兵力回复较慢'], ['normal', '常', '公平对局'], ['hard', '难', '电脑兵力与收入加成']];
     this.modal.innerHTML = `<div class="menu">
@@ -113,6 +113,7 @@ export class UI {
     return `<ul>
       <li><b>开疆：</b>点选与你接壤的城邑，按「进攻」或在地图上<b>右键</b>（手机点「进攻」）出兵。滑杆决定每次投入多少兵力。无主的蛮荒之地随时可以开拓。</li>
       <li><b>防守：</b>敌军攻打你的城邑时，左栏会出现「告急」。点「增援」或<b>右键自己的城邑</b>，按出兵比例派兵驻守；驻军守城比分散在全国更顶用，兵力远胜来敌时还能把攻势压回去。驻军不占兵力上限，每城最多驻全国上限的四成（有关隘多五成），全国驻军合计不超过兵力上限。驻军可随时撤回。开局头几个月（简单 18 月、普通 9 月）敌军攻打你的城邑推进较慢，可趁机布防。</li>
+      <li><b>破城有赏：</b>攻破敌国城邑（蛮荒不算）会缴获钱粮、收编降卒；两个月内接连破城叫「势如破竹」，每层攻城快 15%，最多三层，顶栏会显示。兵力优势越大，城邑下得越快。</li>
       <li><b>进攻受挫：</b>兵力远逊守军、毫无进展的攻势约 6 秒后自行撤回，保留六成兵力，不会白白耗光。</li>
       <li><b>界面：</b>左右两栏都能收起（◀ / ▶），把地图让出来。</li>
       <li><b>兵与钱：</b>兵力每秒自动回复，兵力旁会显示回复速度，到上限显示「已满」就不再增长。上限取决于疆域与城池，开拓、攻城、筑城都能提高；钱每月结算，可建城、关隘、市集，也可募兵。养兵越多，开支越大。</li>
@@ -186,6 +187,8 @@ export class UI {
       <div class="me">${chip(me.color)}<b>${me.full}</b></div>
       <div class="stat troops" title="兵力 / 上限。兵力每秒自动回复，半满时最快，越接近上限越慢，满了就停。开拓疆土、攻占城邑、筑城都能提高上限。派去驻守的兵不占这个上限。"><span>兵</span><b id="v-troops"></b><small id="v-regen" class="up"></small><i class="bar"><i id="troop-bar"></i></i></div>
       <div class="stat" title="国库与每月收支（含养兵开支）"><span>金</span><b>${fmt(me.gold)}</b><small class="${income >= 0 ? 'up' : 'down'}">${income >= 0 ? '+' : ''}${income.toFixed(1)}/月</small></div>
+      ${momentumOf(s, s.player) ? `<div class="stat good" title="两个月内接连攻破敌城：攻城推进加快。${Math.max(0, me.momentumUntil - s.month)} 个月内不再破城就会散去。"><span>势如破竹</span><b>+${Math.round(momentumOf(s, s.player) * MOMENTUM_STEP * 100)}%</b></div>` : ''}
+      ${traitOf(s, s.player).name ? `<div class="stat" title="国策「${esc(traitOf(s, s.player).name)}」：${traitOf(s, s.player).lines.map(esc).join('，')}"><span>国策</span><b>${esc(traitOf(s, s.player).name)}</b></div>` : ''}
       <div class="stat ${me.stability < 35 ? 'warn' : ''}" title="稳定度影响收入与兵力回复；过低会生叛乱。扩张过度（${Math.round(overextension(s, s.player))}%）会拉低稳定。"><span>稳</span><b>${Math.round(me.stability)}</b></div>
       <div class="stat ${me.infamy >= 50 ? 'warn' : ''}" title="恶名：50 以上邻国可能合纵，70 以上合纵之师会来伐。每月自然下降。"><span>恶名</span><b>${Math.round(me.infamy)}</b></div>
       <div class="stat" title="据有天下 ${Math.round(WIN_SHARE * 100)}% 之地即一统"><span>疆域</span><b>${(share * 100).toFixed(1)}%</b><i class="bar"><i style="width:${Math.min(100, (share / WIN_SHARE) * 100)}%"></i></i></div>

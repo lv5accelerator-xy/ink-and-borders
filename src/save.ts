@@ -22,6 +22,7 @@ export function loadGame(): State | null {
     const data = JSON.parse(raw) as { state?: State };
     if (!data.state || data.state.version !== SAVE_VERSION) return null;
     for (const p of data.state.provs) p.guard ??= 0; // v0.1.0 存档没有驻军字段
+    for (const n of Object.values(data.state.nations)) { n.momentum ??= 0; n.momentumUntil ??= 0; } // v0.3.0 前没有势如破竹
     return data.state;
   } catch {
     return null;

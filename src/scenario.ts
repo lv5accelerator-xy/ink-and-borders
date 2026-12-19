@@ -35,6 +35,24 @@ export const NATIONS: NationDef[] = [
 
 export const PLAYABLE = NATIONS.filter((n) => !n.minor).map((n) => n.id);
 
+/** 国策：某国独有的长处。电脑执掌时效果减半。 */
+export interface Trait {
+  name: string;
+  lines: string[];     // 开局与面板里给玩家看的说明
+  attack: number;      // 攻城推进速度倍数
+  infamy: number;      // 侵略扩张恶名倍数
+  coreMonths: number;  // 新得之地化为本土所需月数
+  allyWill: number;    // 被它攻打的国家，其盟友出兵援救的意愿修正（负数为更不愿来）
+}
+
+export const TRAITS: Record<string, Trait> = {
+  qin: {
+    name: '商鞅变法',
+    lines: ['攻城快三成', '扩张恶名少四成', '新地一年化为本土', '敌国盟友更不敢来援'],
+    attack: 1.3, infamy: 0.6, coreMonths: 12, allyWill: -30,
+  },
+};
+
 // [id, 名称, 经度, 纬度, 归属（null 为蛮荒）, 发展度]
 export type SeedRow = [string, string, number, number, string | null, number];
 
@@ -173,7 +191,7 @@ export const OPINIONS: [string, string, number][] = [
   ['zhao', 'yan', -15],
 ];
 
-export const INITIAL_INFAMY: Record<string, number> = { qin: 35 };
+export const INITIAL_INFAMY: Record<string, number> = { qin: 20 };
 
 // 开局战争：前260年，秦赵相持于长平。
 export const INITIAL_WARS: { att: string[]; def: string[]; name: string }[] = [

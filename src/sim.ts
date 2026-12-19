@@ -1,5 +1,5 @@
 // 游戏规则与状态推进。状态是纯数据（可直接存档），World 是只读的地理。
-import { BATTLES, INITIAL_INFAMY, INITIAL_WARS, NATIONS, OPINIONS, SEEDS, START_YEAR_BC, END_YEAR_BC, type Personality } from './scenario';
+import { BATTLES, INITIAL_INFAMY, INITIAL_WARS, NATIONS, OPINIONS, SEEDS, START_YEAR_BC, END_YEAR_BC, TRAITS, type Personality } from './scenario';
 import type { World } from './world';
 
 export const TPS = 10; // 每秒逻辑帧（1 倍速）
@@ -22,6 +22,8 @@ export interface Nation {
   alive: boolean;
   troops: number; gold: number; stability: number; infamy: number;
   nextDemand: number; // AI 下次可以向玩家提出和约的月份
+  momentum: number;      // 势如破竹：连续攻破敌城的层数（0–3）
+  momentumUntil: number; // 势头保持到哪一个月
 }
 
 export interface Prov {
@@ -105,7 +107,7 @@ export function newGame(world: World, player: string, difficulty: Difficulty, se
     nations[d.id] = {
       id: d.id, name: d.name, full: d.full, color: d.color, capital: world.byId.get(d.capital)!,
       ai: d.ai, minor: d.minor, alive: true, troops: 0, gold: d.minor ? 40 : 120,
-      stability: 60, infamy: INITIAL_INFAMY[d.id] ?? 0, nextDemand: 0,
+      stability: 60, infamy: INITIAL_INFAMY[d.id] ?? 0, nextDemand: 0, momentum: 0, momentumUntil: 0,
     };
   }
   const provs: Prov[] = SEEDS.map((row) => ({
@@ -149,6 +151,32 @@ export function aiBonus(s: State, id: string) {
   if (id === s.player) return 1;
   return s.difficulty === 'easy' ? 0.85 : s.difficulty === 'hard' ? 1.25 : 1;
 }
+
+/** 国策修正，无国策时为中性值。电脑执掌时效果减半，免得其他国家开局就被压垮。 */
+export function traitOf(s: State | null, id: string) {
+  const t = TRAITS[id];
+  if (!t) return { name: '', lines: [] as string[], attack: 1, infamy: 1, coreMonths: CORE_MONTHS, allyWill: 0 };
+  if (!s || id === s.player) return t;
+  const half = (v: number) => 1 + (v - 1) / 2;
+  return { ...t, attack: half(t.attack), infamy: half(t.infamy), coreMonths: Math.round((t.coreMonths + CORE_MONTHS) / 2), allyWill: t.allyWill / 2 };
+}
+
+/** 势如破竹：两个月内每攻破一座敌城叠一层，每层攻城推进快 15%，最多三层。 */
+export const MOMENTUM_MAX = 3;
+export const MOMENTUM_STEP = 0.15;
+export const MOMENTUM_MONTHS = 2;
+export function momentumOf(s: State, id: string) {
+  const n = s.nations[id];
+  return n.momentum > 0 && n.momentumUntil >= s.month ? n.momentum : 0;
+}
+
+/** 攻城推进速度倍数：国策 × 势如破竹。 */
+export function attackMult(s: State, id: string) {
+  return traitOf(s, id).attack * (1 + MOMENTUM_STEP * momentumOf(s, id));
+}
+
+/** 攻破敌城（非蛮荒）所得：缴获钱粮，收编降卒。 */
+export function lootOf(dev: number) { return { gold: dev * 8, troops: dev * 60 }; }
 
 export function troopCap(s: State, world: World, id: string) {
   let cap = 400;
@@ -389,7 +417,7 @@ function setController(s: State, world: World, p: number, by: string) {
   if (pr.owner === null) {
     // 开拓蛮荒：直接成为属地
     pr.owner = by; pr.core = false; pr.ownedSince = s.month; pr.garrison = 0;
-    s.nations[by].infamy += pr.dev * 0.5;
+    s.nations[by].infamy += pr.dev * 0.5 * traitOf(s, by).infamy;
     if (by === s.player) log(s, `开拓${provName(world, p)}，纳入版图。`, 'good');
   } else if (by === s.player || prev === s.player || pr.owner === s.player) {
     const what = pr.owner === by ? `收复${provName(world, p)}` : `${nameOf(s, by)}攻占${provName(world, p)}`;
@@ -410,6 +438,9 @@ export function rivalsOf(s: State, a: Attack): Attack[] {
   return s.attacks.filter((o) => o !== a && o.target === a.target && o.by !== a.by && !allied(s, a.by, o.by)
     && (unowned || atWar(s, a.by, o.by)));
 }
+
+/** 攻守兵力比超过此值不再加快推进。 */
+export const MAX_RATIO = 6;
 
 /** 两军相遇时每刻折损对方兵力的比例 */
 export const CLASH_RATE = 0.004;
@@ -438,7 +469,9 @@ function stepAttacks(s: State, world: World) {
     if (!ok.ok) { endAttack(s, a, pr.controller === a.by ? 1 : 0.7); continue; }
     const def = Math.max(30, defenseOf(s, world, a.target));
     const r = a.troops / def;
-    const pr8 = (0.0055 * Math.pow(Math.max(0, Math.min(r, 3)), 0.8)) / terrainMul(world, a.target)
+    // 兵力优势越大推进越快，六倍封顶：大军压境时城邑应声而下
+    const pr8 = (0.0055 * Math.pow(Math.max(0, Math.min(r, MAX_RATIO)), 0.8)) / terrainMul(world, a.target)
+      * attackMult(s, a.by)
       * (pr.controller === s.player && a.by !== s.player ? graceMult(s) : 1);
     // 兵力远逊守军时，攻势被逐步压回
     const o = opp.get(a);
@@ -474,8 +507,10 @@ function stepAttacks(s: State, world: World) {
     }
     if (a.progress >= 1) {
       s.attacks = s.attacks.filter((x) => x !== a);
+      const fromEnemy = pr.controller !== null;
       setController(s, world, a.target, a.by);
       att.troops += Math.floor(a.troops);
+      if (fromEnemy) sack(s, world, a.by, a.target);
       // 同一省份上的其他进攻
       for (const o of s.attacks.filter((x) => x.target === a.target)) {
         if (o.by === a.by || !canAttack(s, world, o.by, a.target).ok) {
@@ -485,6 +520,23 @@ function stepAttacks(s: State, world: World) {
         else o.progress = Math.min(o.progress, 0.2);
       }
     }
+  }
+}
+
+/** 攻破敌城：缴获钱粮、收编降卒，并叠一层势如破竹。 */
+function sack(s: State, world: World, by: string, p: number) {
+  const n = s.nations[by];
+  const loot = lootOf(s.provs[p].dev);
+  const room = Math.max(0, troopCap(s, world, by) * 1.1 - n.troops);
+  const troops = Math.floor(Math.min(loot.troops, room));
+  n.gold += loot.gold;
+  n.troops += troops;
+  const prev = momentumOf(s, by);
+  n.momentum = Math.min(MOMENTUM_MAX, prev + 1);
+  n.momentumUntil = s.month + MOMENTUM_MONTHS;
+  if (by === s.player) {
+    const streak = n.momentum > prev && n.momentum >= 2 ? `，势如破竹（攻城加快 ${Math.round(n.momentum * MOMENTUM_STEP * 100)}%）` : '';
+    log(s, `攻破${provName(world, p)}，缴获 ${loot.gold} 金${troops > 0 ? `，收编降卒 ${troops}` : ''}${streak}。`, 'good');
   }
 }
 
@@ -518,7 +570,7 @@ function destroy(s: State, id: string, text: string) {
 }
 
 export function addInfamy(s: State, world: World, by: string, dev: number, claimed: boolean) {
-  const gain = dev * (claimed ? 1.5 : 3);
+  const gain = dev * (claimed ? 1.5 : 3) * traitOf(s, by).infamy;
   s.nations[by].infamy += gain;
   const nb = neighbors(s, world, by);
   for (const o of s.order) {
@@ -576,7 +628,8 @@ function callAlly(s: State, war: War, ally: string, side: 'att' | 'def', caller:
     return;
   }
   const enemyLeader = side === 'def' ? war.att[0] : war.def[0];
-  const will = side === 'def' ? 25 : -5;
+  // 被国策“远交近攻”的国家攻打时，盟友更不敢来援
+  const will = side === 'def' ? 25 + traitOf(s, enemyLeader).allyWill : -5;
   if ((s.opinion[ally][caller] ?? 0) + will + (-(s.opinion[ally][enemyLeader] ?? 0)) * 0.3 >= 0) joinWar(s, war, ally, side);
 }
 
@@ -784,7 +837,7 @@ function monthly(s: State, world: World) {
   }
   // 化为核心
   s.provs.forEach((p) => {
-    if (p.owner && !p.core && p.controller === p.owner && s.month - p.ownedSince >= CORE_MONTHS) {
+    if (p.owner && !p.core && p.controller === p.owner && s.month - p.ownedSince >= traitOf(s, p.owner).coreMonths) {
       p.core = true;
       s.mapVersion++;
     }
@@ -848,6 +901,10 @@ function coalitions(s: State, world: World) {
       if (active.length >= 2 && !active.some((m) => atWar(s, m, id)) && !active.some((m) => truceUntil(s, m, id))) {
         const leader = active.slice().sort((a, b) => ownedDev(s, b) - ownedDev(s, a))[0];
         if (leader === s.player) continue; // 玩家自己决定是否发兵
+        // 合纵诸国兵力加起来不及对方，便不敢发兵
+        const theirs = n.troops + alliesOf(s, id).reduce((t, x) => t + s.nations[x].troops * 0.5, 0);
+        const ours = active.filter((m) => m !== s.player).reduce((t, m) => t + s.nations[m].troops, 0);
+        if (ours < theirs * 0.9) continue;
         const war: War = { id: s.nextId++, name: `合纵伐${n.name}`, att: [], def: [id], start: s.month };
         for (const m of active) if (m !== s.player) war.att.push(m);
         if (!war.att.length) continue;

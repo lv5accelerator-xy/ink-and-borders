@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { buildWorld } from '../src/world';
-import { newGame, step, applyPeace, joinWar, refuseCall, TICKS_PER_MONTH, realmShare, reinforce, recallGuard, launchAttack, rivalsOf, guardCap, troopCap, troopRegen, graceMult, STALL_TICKS, type State } from '../src/sim';
+import { newGame, step, applyPeace, joinWar, refuseCall, TICKS_PER_MONTH, realmShare, reinforce, recallGuard, launchAttack, rivalsOf, guardCap, troopCap, troopRegen, graceMult, STALL_TICKS, traitOf, attackMult, lootOf, momentumOf, type State } from '../src/sim';
 import { runAI } from '../src/ai';
 
 const world = buildWorld();
@@ -158,5 +158,39 @@ describe('pacing', () => {
     expect(graceMult(hard)).toBe(1);
     normal.month = 9;
     expect(graceMult(normal)).toBe(1);
+  });
+});
+
+describe('playing Qin', () => {
+  /** 秦以七成兵力攻长平，返回攻下所用的刻数 */
+  function takeChangping(player: string) {
+    const s = newGame(world, player, 'normal', 5);
+    s.nations.qin.troops = troopCap(s, world, 'qin');
+    const cp = world.byId.get('changping')!;
+    const goldBefore = s.nations.qin.gold;
+    const a = launchAttack(s, world, 'qin', cp, s.nations.qin.troops * 0.7)!;
+    let t = 0;
+    while (s.attacks.includes(a) && t < 3000) { step(s, world); s.events.length = 0; t++; }
+    return { s, cp, t, goldBefore };
+  }
+
+  test('the Qin reforms are full strength for the player and halved for the computer', () => {
+    const asQin = newGame(world, 'qin', 'normal', 5), asZhao = newGame(world, 'zhao', 'normal', 5);
+    expect(traitOf(asQin, 'qin').attack).toBeGreaterThan(traitOf(asZhao, 'qin').attack);
+    expect(traitOf(asZhao, 'qin').attack).toBeGreaterThan(1);
+    expect(traitOf(asQin, 'qin').infamy).toBeLessThan(traitOf(asZhao, 'qin').infamy);
+    expect(traitOf(asQin, 'zhao').attack).toBe(1);
+  });
+
+  test('a big Qin army takes Changping quickly and is paid for it', () => {
+    const { s, cp, t, goldBefore } = takeChangping('qin');
+    expect(s.provs[cp].controller).toBe('qin');
+    expect(t).toBeLessThan(150); // 约 15 秒内
+    expect(s.nations.qin.gold).toBeGreaterThanOrEqual(goldBefore + lootOf(s.provs[cp].dev).gold - 1);
+    expect(momentumOf(s, 'qin')).toBe(1);
+    expect(attackMult(s, 'qin')).toBeGreaterThan(traitOf(s, 'qin').attack);
+    // 两个月不再破城，势头散去
+    s.month += 3;
+    expect(momentumOf(s, 'qin')).toBe(0);
   });
 });

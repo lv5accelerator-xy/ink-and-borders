@@ -48,6 +48,8 @@ button { font: inherit; color: inherit; }
 .stat span { color: var(--muted); font-size: 12px; }
 .stat b { font-variant-numeric: tabular-nums; }
 .stat small { font-size: 11px; }
+.stat.good b { color: #b0432f; }
+.state-text small.trait { color: #8a3a22; margin-top: 3px; }
 .stat.warn b { color: var(--bad); }
 .stat .bar { position: absolute; left: 8px; right: 8px; bottom: -3px; height: 2px; background: var(--line); }
 .stat .bar i { display: block; height: 100%; background: var(--accent); }
