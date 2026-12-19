@@ -1,0 +1,91 @@
+/* 设计变量：色值、字体、字号、圆角、阴影都在这里定。组件样式只引用这些变量，不写死数值（tests/tokens.test.ts 会检查）。 */
+
+/* 标题字体：霞鹜文楷（SIL OFL 1.1，许可见 public/licenses），只含标题用字的 WOFF2 子集，由 scripts/build_font.py 生成 */
+@font-face {
+  font-family: '山河标题';
+  src: url('./title.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* 纸与墨 */
+  --c-paper: #f2e8d4;
+  --c-paper-2: #e7d9bd;
+  --c-paper-3: #faf4e6;
+  --c-paper-hi: #f8e9d2;
+  --c-ink: #221a12;
+  --c-ink-2: #4f4132;
+  --c-muted: #7a6a52;
+  --c-line: rgb(60 45 25 / 0.2);
+  --c-line-strong: rgb(80 55 25 / 0.38);
+  --c-panel: rgb(242 232 212 / 0.96);
+
+  /* 朱砂与陶土：唯一的强调色，面积尽量小 */
+  --c-cinnabar: #a8352a;
+  --c-cinnabar-deep: #7b211b;
+  --c-cinnabar-soft: #f0d6cb;
+  --cinnabar-rgb: 168 53 42;
+  --c-clay: #a8643e;
+  --c-gold: #e2bd86;
+
+  /* 语义色 */
+  --c-good: #4b7a3a;
+  --c-good-deep: #2f5a26;
+  --c-good-soft: #dde7cf;
+  --c-ally: #2f5aa8; /* 盟国：游戏里约定的蓝色 */
+  --c-wild: #8b7d68;  /* 蛮荒之地 */
+  --c-wood: #4a2f17;  /* 卷轴木轴 */
+
+  /* 暗处：页面底色、地图海面、深色浮层 */
+  --c-night: #1d1611;
+  --veil: 14 10 7;
+  --c-dark-panel: rgb(31 24 18 / 0.92);
+  --c-on-dark: #f3e6c9;
+  --c-on-dark-2: #cdb68d;
+  --c-on-dark-3: #a99372;
+  --on-dark-rgb: 233 219 187;
+  --c-on-accent: #fff6e8;
+  --glint: 255 240 220;
+
+  /* 字体 */
+  --f-title: '山河标题', "STKaiti", "KaiTi", "Kaiti SC", "Noto Serif SC", "Songti SC", serif;
+  --f-serif: "STKaiti", "KaiTi", "Kaiti SC", "Noto Serif SC", "Songti SC", serif;
+  --f-sans: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+
+  /* 字号 */
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-md: 13px;
+  --fs-base: 14px;
+  --fs-lg: 16px;
+  --fs-xl: 19px;
+  --fs-2xl: 24px;
+  --fs-3xl: 30px;
+  --fs-4xl: 38px;
+  --fs-5xl: 44px;
+  --fs-logo: clamp(54px, 11vw, 132px);
+  --fs-glyph: 150px;
+  --fs-glyph-sm: 100px;
+
+  /* 圆角：面板直角或 2–4px */
+  --r-sm: 2px;
+  --r-md: 4px;
+
+  /* 阴影：只此一种 */
+  --shadow: 0 3px 14px rgb(var(--veil) / 0.32);
+
+  /* 兼容旧名 */
+  --ink: var(--c-ink);
+  --paper: var(--c-paper);
+  --paper2: var(--c-paper-2);
+  --line: var(--c-line);
+  --muted: var(--c-muted);
+  --accent: var(--c-cinnabar);
+  --good: var(--c-good);
+  --bad: var(--c-cinnabar);
+  --panel: var(--c-panel);
+  --serif: var(--f-serif);
+  --sans: var(--f-sans);
+}

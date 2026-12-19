@@ -188,7 +188,7 @@ export class UI {
 
   private scenarioPage() {
     const glyph: Record<string, string> = { warring: '战', chuhan: '楚', sanguo: '三', suimo: '隋' };
-    const cards = SCENARIOS.map((x) => `<button class="scroll ${x.id === this.menuScenario ? 'on' : ''}" data-a="scen-go" data-id="${x.id}" data-hover="scen" style="--tint:${playableOf(x)[0]?.color ?? '#a3322a'}">
+    const cards = SCENARIOS.map((x) => `<button class="scroll ${x.id === this.menuScenario ? 'on' : ''}" data-a="scen-go" data-id="${x.id}" data-hover="scen" style="--tint:${playableOf(x)[0]?.color ?? 'var(--c-cinnabar)'}">
         <span class="glyph">${glyph[x.id] ?? esc(x.era.slice(0, 1))}</span>
         <span class="era">${esc(x.era)}</span>
         <b class="name">${esc(x.name)}</b>
@@ -442,7 +442,7 @@ export class UI {
     const isMine = pr.owner === s.player;
     const occupied = pr.owner && pr.controller !== pr.owner;
     const parts: string[] = [];
-    parts.push(`<div class="phead">${owner ? chip(owner.color) : chip('#8b7d68')}<h2>${esc(g.name)}</h2>
+    parts.push(`<div class="phead">${owner ? chip(owner.color) : chip('var(--c-wild)')}<h2>${esc(g.name)}</h2>
       <button class="btn ghost tiny close" data-a="fold-right" title="收起面板，保持选中">▶</button><button class="btn ghost tiny close" data-a="close" title="取消选择">✕</button></div>
       <div class="ptags"><span>${owner ? owner.full : '蛮荒之地'}${owner && owner.capital === p ? ' · 都城' : ''}</span>
       ${occupied ? `<span class="tag bad">为${ctrl ? ctrl.full : '?'}所占</span>` : ''}
@@ -823,7 +823,7 @@ export class UI {
     this.resumeSpeed = this.host.speed;
     this.host.setSpeed(0);
     this.modal.className = 'show';
-    this.modal.innerHTML = `<div class="dialog"><h2>${esc(s.nations[id].full)} · 国策「${esc(t.name)}」</h2>
+    this.modal.innerHTML = `<div class="dialog trait"><h2>${esc(s.nations[id].full)} · 国策「${esc(t.name)}」</h2>
       <ul>${t.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
       <p class="muted small">${mine ? '你执掌此国，以上效果全额生效；电脑执掌时各项减半。' : '此国由电脑执掌，以上效果减半。'}</p>
       <div class="actions"><button class="btn primary" data-a="resume">好</button></div></div>`;

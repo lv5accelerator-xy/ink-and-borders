@@ -1,6 +1,6 @@
 {
   "name": "ink-and-borders",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "山河争色：战国七雄题材的单机实时“填色”争霸网页游戏",
   "scripts": {
     "dev": "vite",

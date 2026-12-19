@@ -24,7 +24,7 @@ export class Renderer {
   private lctx: CanvasRenderingContext2D;
   private img: ImageData;
   private px: Uint32Array;
-  private terrain: HTMLImageElement | null = null;
+  private terrain: CanvasImageSource | null = null;
   private painted = { version: -1, sel: -2, at: 0, attacks: '' };
   private orders = new Map<number, { key: string; order: Int32Array }>();
   private labels: { id: string; x: number; y: number; size: number }[] = [];
@@ -43,9 +43,13 @@ export class Renderer {
     this.img = this.lctx.createImageData(this.layer.width, this.layer.height);
     this.px = new Uint32Array(this.img.data.buffer);
     const im = new Image();
-    im.onload = () => { this.terrain = im; };
+    im.onload = () => { this.terrain = warmTerrain(im); };
     im.src = terrainUrl;
+    this.bg = cssToken('--c-night', '#1d1611');
+    // 标题字体是网页字体，画布不会自己去加载；载入后下一帧的国名就换成它
+    document.fonts?.load(`700 32px ${TITLE_FONT}`).catch(() => {});
   }
+  private bg: string;
 
   /** 换剧本：地形相同，城邑分区不同，清掉按旧分区算好的缓存。 */
   setWorld(world: World) {
@@ -226,7 +230,7 @@ export class Renderer {
     const ctx = this.ctx;
     const z = this.cam.zoom * this.dpr;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#1d2b3a';
+    ctx.fillStyle = this.bg;
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     ctx.setTransform(z, 0, 0, z, -this.cam.x * z, -this.cam.y * z);
     ctx.imageSmoothingEnabled = true;
@@ -341,7 +345,7 @@ export class Renderer {
       // 字号随疆域大小，但屏幕上限制在 14–64 像素，放大时不至于盖住城邑
       const screen = Math.max(14, Math.min(64, l.size * S * 1.4 * this.cam.zoom * 0.55));
       const size = screen / this.cam.zoom;
-      ctx.font = `700 ${size}px "STKaiti","KaiTi","Kaiti SC","Noto Serif SC","Songti SC",serif`;
+      ctx.font = `700 ${size}px ${TITLE_FONT},"STKaiti","KaiTi","Kaiti SC","Noto Serif SC",serif`;
       ctx.lineWidth = size * 0.06;
       // 交战国红字、盟国蓝字，其余米白
       const foe = l.id !== s.player && atWar(s, s.player, l.id);
@@ -466,5 +470,43 @@ export class Renderer {
       ctx.globalAlpha = 1;
     }
     void warsOf;
+  }
+}
+
+/** 国名所用的标题字体，名字与 tokens.css 里的 @font-face 一致。 */
+const TITLE_FONT = '"山河标题"';
+
+/** 从 design tokens 取颜色，画布也不写死色值。 */
+function cssToken(name: string, fallback: string) {
+  if (typeof getComputedStyle !== 'function') return fallback;
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+}
+
+/**
+ * 地形图原本偏青蓝，这里一次性把它调成暖纸色调：
+ * 混入四成棕褐，海面由青转为深墨褐，陆地更像旧舆图。
+ */
+function warmTerrain(im: HTMLImageElement): CanvasImageSource {
+  try {
+    const c = document.createElement('canvas');
+    c.width = im.naturalWidth; c.height = im.naturalHeight;
+    const x = c.getContext('2d');
+    if (!x) return im;
+    x.drawImage(im, 0, 0);
+    const d = x.getImageData(0, 0, c.width, c.height);
+    const a = d.data, k = 0.42;
+    for (let i = 0; i < a.length; i += 4) {
+      const r = a[i], g = a[i + 1], b = a[i + 2];
+      const sr = 0.393 * r + 0.769 * g + 0.189 * b;
+      const sg = 0.349 * r + 0.686 * g + 0.168 * b;
+      const sb = 0.272 * r + 0.534 * g + 0.131 * b;
+      a[i] = Math.min(255, r + (sr * 0.86 - r) * k);
+      a[i + 1] = Math.min(255, g + (sg * 0.86 - g) * k);
+      a[i + 2] = Math.min(255, b + (sb * 0.86 - b) * k);
+    }
+    x.putImageData(d, 0, 0);
+    return c;
+  } catch {
+    return im;
   }
 }
