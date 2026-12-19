@@ -9,6 +9,15 @@
   font-display: swap;
 }
 
+/* 势力名与剧本标题：朱雀仿宋（SIL OFL 1.1，技术预览版），字形出自宋刻本，瘦硬有骨力；只含国名、剧本名的 WOFF2 子集 */
+@font-face {
+  font-family: '山河仿宋';
+  src: url('./title-song.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
   /* 纸与墨 */
   --c-paper: #f2e8d4;
@@ -51,6 +60,8 @@
 
   /* 字体 */
   --f-title: '山河标题', "STKaiti", "KaiTi", "Kaiti SC", "Noto Serif SC", "Songti SC", serif;
+  /* 子集里没有的字（比如「选择剧本」）会落到文楷 */
+  --f-name: '山河仿宋', '山河标题', "STFangsong", "FangSong", "Songti SC", serif;
   --f-serif: "STKaiti", "KaiTi", "Kaiti SC", "Noto Serif SC", "Songti SC", serif;
   --f-sans: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
 

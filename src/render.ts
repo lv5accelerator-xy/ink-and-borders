@@ -47,7 +47,7 @@ export class Renderer {
     im.src = terrainUrl;
     this.bg = cssToken('--c-night', '#1d1611');
     // 标题字体是网页字体，画布不会自己去加载；载入后下一帧的国名就换成它
-    document.fonts?.load(`700 32px ${TITLE_FONT}`).catch(() => {});
+    document.fonts?.load(`400 32px ${NAME_FONT}`).catch(() => {});
   }
   private bg: string;
 
@@ -345,7 +345,7 @@ export class Renderer {
       // 字号随疆域大小，但屏幕上限制在 14–64 像素，放大时不至于盖住城邑
       const screen = Math.max(14, Math.min(64, l.size * S * 1.4 * this.cam.zoom * 0.55));
       const size = screen / this.cam.zoom;
-      ctx.font = `700 ${size}px ${TITLE_FONT},"STKaiti","KaiTi","Kaiti SC","Noto Serif SC",serif`;
+      ctx.font = `400 ${size}px ${NAME_FONT},"STKaiti","KaiTi","Kaiti SC","Noto Serif SC",serif`;
       ctx.lineWidth = size * 0.06;
       // 交战国红字、盟国蓝字，其余米白
       const foe = l.id !== s.player && atWar(s, s.player, l.id);
@@ -473,8 +473,8 @@ export class Renderer {
   }
 }
 
-/** 国名所用的标题字体，名字与 tokens.css 里的 @font-face 一致。 */
-const TITLE_FONT = '"山河标题"';
+/** 地图国名用的仿宋，名字与 tokens.css 里的 @font-face 一致。 */
+const NAME_FONT = '"山河仿宋"';
 
 /** 从 design tokens 取颜色，画布也不写死色值。 */
 function cssToken(name: string, fallback: string) {

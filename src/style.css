@@ -390,3 +390,8 @@ body.in-prologue #hud { opacity: 0; pointer-events: none; }
 .pro-card h2, .pro-card .era, .pro-card .you, .pro-card .pol, .pro-goals span, .stamp,
 .topbar .me b, .seal, .state-text b, .goal-title, .card.goals li b, .dossier .goals li b,
 .trait-line .btn, button.stat.link[data-a="trait"] b, .dialog.trait h2 { font-family: var(--f-title); }
+
+/* 势力名与剧本标题用仿宋：只有常规字重，不让浏览器加粗，保持瘦硬 */
+.scroll .name, .scroll .era, .scroll .glyph, .scroll .seals i, .front-bar h2,
+.seal-btn small, .seal-btn i, .big-seal, .dossier h3,
+.pro-card .era, .pro-card .you i, .topbar .me b { font-family: var(--f-name); font-weight: 400; font-synthesis: none; }
