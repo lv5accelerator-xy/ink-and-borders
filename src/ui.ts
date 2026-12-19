@@ -1,7 +1,7 @@
 // 界面：开局、顶栏、城邑与外交面板、战争与议和、事件弹窗、结局。
 import { BATTLES, NATIONS, PLAYABLE, END_YEAR_BC } from './scenario';
 import {
-  COST, RECRUIT_COST, graceLeft, CLAIM_MONTHS, TOTAL_MONTHS, WIN_SHARE,
+  COST, RECRUIT_COST, graceLeft, remainingRivals, continueConquest, CLAIM_MONTHS, TOTAL_MONTHS, WIN_SHARE,
   type Building, type Difficulty, type PlayerEvent, type State,
   allianceAcceptance, allied, alliesOf, applyPeace, atWar, breakAlliance, build, buildCost, canAttack,
   claimPending, dateLabel, declareWar, defenseOf, fabricateClaim, hasClaim, joinWar, launchAttack, makeAlliance,
@@ -120,7 +120,7 @@ export class UI {
       <li><b>宣战：</b>先对邻国城邑「宣称」（${COST.claim} 金，${CLAIM_MONTHS} 个月），再宣战；师出无名会让国内不稳、诸侯侧目。</li>
       <li><b>和谈：</b>占领敌城会累积战争分数，用分数换割地或赔款；不必灭国。</li>
       <li><b>恶名与合纵：</b>扩张越快恶名越高，邻国会合纵来伐。新得之地 24 个月后才化为本土，吞得太快会生乱。</li>
-      <li><b>胜利：</b>据有天下六成之地，或尽灭其余六国。到前${END_YEAR_BC}年仍未一统，则以疆域论高下。</li>
+      <li><b>胜利：</b>据有天下六成之地，或尽灭其余六国。到前${END_YEAR_BC}年仍未一统，则以疆域论高下。获胜后可以选「继续征战」，不再计年限，一直打到灭尽所有国家（连同周、鲁、卫）为止。</li>
       <li><b>快捷键：</b>空格暂停，1–4 调速度，滚轮缩放，拖动平移。</li>
     </ul>`;
   }
@@ -191,8 +191,10 @@ export class UI {
       ${traitOf(s, s.player).name ? `<div class="stat" title="国策「${esc(traitOf(s, s.player).name)}」：${traitOf(s, s.player).lines.map(esc).join('，')}"><span>国策</span><b>${esc(traitOf(s, s.player).name)}</b></div>` : ''}
       <div class="stat ${me.stability < 35 ? 'warn' : ''}" title="稳定度影响收入与兵力回复；过低会生叛乱。扩张过度（${Math.round(overextension(s, s.player))}%）会拉低稳定。"><span>稳</span><b>${Math.round(me.stability)}</b></div>
       <div class="stat ${me.infamy >= 50 ? 'warn' : ''}" title="恶名：50 以上邻国可能合纵，70 以上合纵之师会来伐。每月自然下降。"><span>恶名</span><b>${Math.round(me.infamy)}</b></div>
-      <div class="stat" title="据有天下 ${Math.round(WIN_SHARE * 100)}% 之地即一统"><span>疆域</span><b>${(share * 100).toFixed(1)}%</b><i class="bar"><i style="width:${Math.min(100, (share / WIN_SHARE) * 100)}%"></i></i></div>
-      <div class="date"><b>${dateLabel(Math.min(s.month, TOTAL_MONTHS - 1))}</b></div>
+      ${s.endless
+        ? `<div class="stat" title="继续征战中：灭尽其余各国方告终局"><span>疆域</span><b>${(share * 100).toFixed(1)}%</b></div><div class="stat warn" title="${remainingRivals(s).map((id) => esc(s.nations[id].full)).join('、')}"><span>余国</span><b>${remainingRivals(s).length}</b></div>`
+        : `<div class="stat" title="据有天下 ${Math.round(WIN_SHARE * 100)}% 之地即一统"><span>疆域</span><b>${(share * 100).toFixed(1)}%</b><i class="bar"><i style="width:${Math.min(100, (share / WIN_SHARE) * 100)}%"></i></i></div>`}
+      <div class="date"><b>${dateLabel(s.endless ? s.month : Math.min(s.month, TOTAL_MONTHS - 1))}</b></div>
       <div class="speed">${speeds.map((t, i) => `<button class="${this.host.speed === i ? 'on' : ''}" data-a="speed" data-id="${i}">${t}</button>`).join('')}</div>
       <button class="btn ghost" data-a="menu" title="存档与菜单">☰</button>
     </div>`;
@@ -445,11 +447,13 @@ export class UI {
     this.endShown = true;
     const w = this.host.world;
     const rank = s.order.filter((id) => !s.nations[id].minor).sort((a, b) => realmShare(s, w, b) - realmShare(s, w, a));
+    const canGoOn = !!s.ended!.win && remainingRivals(s).length > 0;
     this.modal.className = 'show';
     this.modal.innerHTML = `<div class="dialog end ${s.ended!.win ? 'win' : 'lose'}"><h2>${s.ended!.win ? '天下一统' : '霸业未竟'}</h2>
-      <p>${esc(s.ended!.text)}</p><p class="muted">${dateLabel(Math.min(s.month, TOTAL_MONTHS - 1))}</p>
+      <p>${esc(s.ended!.text)}</p><p class="muted">${dateLabel(s.endless ? s.month : Math.min(s.month, TOTAL_MONTHS - 1))}</p>
       <ol class="rank">${rank.map((id) => `<li>${chip(s.nations[id].color)}${nm(s, id, true)}<b>${s.nations[id].alive ? (realmShare(s, w, id) * 100).toFixed(1) + '%' : '已亡'}</b></li>`).join('')}</ol>
-      <div class="actions"><button class="btn" data-a="end-stay">看看地图</button><button class="btn primary" data-a="quit">再来一局</button></div></div>`;
+      ${canGoOn ? `<p class="muted small">还有${remainingRivals(s).map((id) => esc(s.nations[id].name)).join('、')}未灭。可以继续征战，不再计年限，灭尽诸国方告终局。</p>` : ''}
+      <div class="actions"><button class="btn" data-a="end-stay">看看地图</button>${canGoOn ? '<button class="btn primary" data-a="end-continue">继续征战</button><button class="btn" data-a="quit">再来一局</button>' : '<button class="btn primary" data-a="quit">再来一局</button>'}</div></div>`;
   }
 
   private showMenuDialog() {
@@ -517,6 +521,9 @@ export class UI {
       case 'ev-ok': this.resolveEvent(s, true); break;
       case 'ev-goto': { const p = Number(id); this.resolveEvent(s, true); this.host.focusProv(p); this.host.select(p); break; }
       case 'end-stay': this.closeModal(); break;
+      case 'end-continue':
+        if (continueConquest(s)) { this.endShown = false; this.closeModal(); this.sig = ''; this.host.save(); this.toast('继续征战：灭尽诸国方休。', 'ok'); }
+        break;
     }
   }
 

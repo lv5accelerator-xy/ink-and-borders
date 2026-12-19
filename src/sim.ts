@@ -71,6 +71,7 @@ export interface State {
   nextId: number;
   mapVersion: number;
   ended: null | { win: boolean; text: string };
+  endless: boolean; // 一统之后选择继续征战：不再看疆域与年限，灭尽诸国才终局
 }
 
 // ---------- 工具 ----------
@@ -85,7 +86,7 @@ export function rand(s: State): number {
 
 export function dateLabel(month: number): string {
   const year = START_YEAR_BC - Math.floor(month / 12);
-  return `前${year}年${(month % 12) + 1}月`;
+  return `${year > 0 ? `前${year}` : `公元${1 - year}`}年${(month % 12) + 1}月`;
 }
 
 export function log(s: State, text: string, kind: LogEntry['kind'] = 'info') {
@@ -129,7 +130,7 @@ export function newGame(world: World, player: string, difficulty: Difficulty, se
     version: SAVE_VERSION, seed, rng: seed | 0, tick: 0, month: 0, player, difficulty,
     nations, order: NATIONS.map((n) => n.id), provs, attacks: [], wars: [], claims: [],
     alliances: [], truces: [], opinion, coalitions: {}, log: [], events: [], battlesSeen: [],
-    nextId: 1, mapVersion: 1, ended: null,
+    nextId: 1, mapVersion: 1, ended: null, endless: false,
   };
   for (const n of Object.values(nations)) n.troops = Math.round(troopCap(s, world, n.id) * 0.6);
   for (const w of INITIAL_WARS) s.wars.push({ id: s.nextId++, name: w.name, att: [...w.att], def: [...w.def], start: 0 });
@@ -919,10 +920,29 @@ function coalitions(s: State, world: World) {
   void world;
 }
 
+/** 尚存的其他国家（含小国）。 */
+export function remainingRivals(s: State) {
+  return s.order.filter((id) => id !== s.player && s.nations[id].alive);
+}
+
+/** 一统之后继续征战：清掉结局，直到灭尽诸国。 */
+export function continueConquest(s: State) {
+  if (!s.ended?.win || !remainingRivals(s).length) return false;
+  s.ended = null;
+  s.endless = true;
+  log(s, `天下虽已归心，尚有${remainingRivals(s).map((id) => s.nations[id].name).join('、')}未服。继续征战，灭尽诸国方休。`, 'war');
+  s.mapVersion++;
+  return true;
+}
+
 function checkEnd(s: State, world: World) {
   if (s.ended) return;
   const me = s.nations[s.player];
   if (!me.alive) { s.ended = { win: false, text: `${me.full}社稷倾覆。` }; return; }
+  if (s.endless) {
+    if (!remainingRivals(s).length) s.ended = { win: true, text: `${me.full}尽灭诸国，四海归一！` };
+    return;
+  }
   const rivals = s.order.filter((id) => id !== s.player && !s.nations[id].minor && s.nations[id].alive);
   const share = realmShare(s, world, s.player);
   if (!rivals.length || share >= WIN_SHARE) {

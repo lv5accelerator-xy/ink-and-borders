@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { buildWorld } from '../src/world';
-import { newGame, step, applyPeace, joinWar, refuseCall, TICKS_PER_MONTH, realmShare, reinforce, recallGuard, launchAttack, rivalsOf, guardCap, troopCap, troopRegen, graceMult, STALL_TICKS, traitOf, attackMult, lootOf, momentumOf, type State } from '../src/sim';
+import { newGame, step, applyPeace, joinWar, refuseCall, TICKS_PER_MONTH, realmShare, reinforce, recallGuard, launchAttack, rivalsOf, guardCap, troopCap, troopRegen, graceMult, STALL_TICKS, traitOf, attackMult, lootOf, momentumOf, continueConquest, remainingRivals, type State } from '../src/sim';
 import { runAI } from '../src/ai';
 
 const world = buildWorld();
@@ -192,5 +192,35 @@ describe('playing Qin', () => {
     // 两个月不再破城，势头散去
     s.month += 3;
     expect(momentumOf(s, 'qin')).toBe(0);
+  });
+});
+
+describe('after unification', () => {
+  test('a winner can keep conquering until every other state is gone', () => {
+    const s = newGame(world, 'qin', 'normal', 9);
+    // 把六成以上的土地划给秦，触发一统
+    const sorted = s.provs.map((_, i) => i).filter((i) => s.provs[i].owner && s.provs[i].owner !== 'qin');
+    for (const i of sorted) {
+      if (realmShare(s, world, 'qin') >= 0.62) break;
+      const o = s.provs[i].owner!;
+      if (s.nations[o].capital === i) continue;
+      s.provs[i].owner = 'qin'; s.provs[i].controller = 'qin';
+    }
+    s.month = TICKS_PER_MONTH - 1; s.tick = TICKS_PER_MONTH * 1 - 1;
+    for (let t = 0; t < TICKS_PER_MONTH && !s.ended; t++) { s.events.length = 0; step(s, world, { ai: runAI }); }
+    expect(s.ended?.win).toBe(true);
+    expect(remainingRivals(s).length).toBeGreaterThan(0);
+    expect(continueConquest(s)).toBe(true);
+    expect(s.ended).toBeNull();
+    // 继续征战后，不再因疆域或年限结束
+    s.month = 12 * 50;
+    for (let t = 0; t < TICKS_PER_MONTH * 2; t++) { s.events.length = 0; step(s, world, { ai: runAI }); }
+    expect(s.ended).toBeNull();
+    // 灭尽诸国才终局
+    for (const id of remainingRivals(s)) s.nations[id].alive = false;
+    for (let t = 0; t < TICKS_PER_MONTH && !s.ended; t++) { s.events.length = 0; step(s, world, { ai: runAI }); }
+    expect(s.ended?.win).toBe(true);
+    expect(s.ended?.text).toContain('尽灭诸国');
+    expect(continueConquest(s)).toBe(false);
   });
 });
