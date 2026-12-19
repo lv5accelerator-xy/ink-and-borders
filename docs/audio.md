@@ -16,3 +16,9 @@
 | defeat | [原始选版](https://suno.com/song/59ef5eec-be96-4295-afb4-63ce38a62384) |
 
 敌袭使用失城 A 的前两次干木击；失城使用 B 版低锣。脚本将浏览器用资源与 WAV 母带分开，四首发行用 Ogg 已在候选曲片段内部以 1.7–2.2 秒交叠淡化处理；母带不进入本仓。六个短音效包含少量尾部淡出；只对玩家的状态变化触发。没有浏览器解码支持时保持静音并可继续游玩。
+
+## Main theme: Shanhe Ruju
+
+- Source (A): https://suno.com/song/dcebadd9-fa39-45c3-adea-2cdf7b243e5b
+- Menu asset: 22.827 s, eight bars (source 28.93462 to 51.76194 s), 0.7135 s overlap into the opening beat and an 8 ms boundary taper; the WAV master stays outside Git.
+- One loop for the entire setup menu. First browser click unlocks playback; changing scenario, faction or difficulty does not restart it. Starting or resuming a game crossfades into that scenario's music. The existing music toggle covers both.

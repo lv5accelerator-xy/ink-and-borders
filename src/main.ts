@@ -72,7 +72,7 @@ const host: UIHost = {
   save: () => (state ? saveGame(state) : false),
   quitToMenu() {
     if (state && !state.ended) saveGame(state);
-    state = null; host.selected = -1; host.speed = 0; gameAudio.leave(); audioEvents.reset();
+    state = null; host.selected = -1; host.speed = 0; gameAudio.showMenu(); audioEvents.reset();
     renderer.cam.zoom = renderer.fitZoom();
     renderer.clamp();
     ui.showMenu();
@@ -92,6 +92,14 @@ function useWorld(scenario: string) {
 const ui = new UI(host);
 ui.loadLayout();
 gameAudio.mount(document.getElementById('audio-controls')!);
+gameAudio.showMenu();
+// Wait for a real menu interaction before starting browser audio. Pick/difficulty
+// changes keep the same loop; Start and Continue unlock their scenario directly.
+document.getElementById('modal-root')!.addEventListener('click', e => {
+  if (!e.isTrusted || state || !(e.target instanceof Element)) return;
+  const button = e.target.closest('.menu button, .menu summary');
+  if (button && !button.matches('[data-a=start], [data-a=continue]')) void gameAudio.unlock();
+}, { capture: true });
 
 function start() {
   if (state) { audioEvents.reset(state); gameAudio.enter(state.scenario); void gameAudio.unlock(); }

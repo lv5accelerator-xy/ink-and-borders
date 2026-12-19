@@ -2,6 +2,7 @@ import type { State } from './sim';
 
 export type Cue = 'war' | 'alert' | 'capture' | 'loss' | 'victory' | 'defeat';
 type Scenario = 'warring' | 'chuhan' | 'sanguo' | 'suimo';
+type MusicTrack = Scenario | 'menu';
 const scenarios = new Set<string>(['warring', 'chuhan', 'sanguo', 'suimo']);
 const prefix = import.meta.env.BASE_URL;
 const prefKey = 'ink-audio-v1';
@@ -37,8 +38,8 @@ export class GameAudio {
   private musicBus?: GainNode;
   private effectsBus?: GainNode;
   private loop?: { source: AudioBufferSourceNode; gain: GainNode };
-  private desired?: Scenario;
-  private current?: Scenario;
+  private desired?: MusicTrack;
+  private current?: MusicTrack;
   private request = 0;
   private pausedByEnd = false;
   private music = true;
@@ -93,7 +94,7 @@ export class GameAudio {
   private mix() {
     if (!this.ctx || !this.musicBus || !this.effectsBus) return;
     const t = this.ctx.currentTime;
-    this.musicBus.gain.setTargetAtTime(this.music ? (this.pressure ? 0.39 : 0.32) : 0, t, 0.24);
+    this.musicBus.gain.setTargetAtTime(this.music ? (this.desired === 'menu' ? 0.25 : this.pressure ? 0.39 : 0.32) : 0, t, 0.24);
     this.effectsBus.gain.setTargetAtTime(this.effects ? 0.46 : 0, t, 0.04);
     if (!this.effects) this.stopEffects();
   }
@@ -108,12 +109,14 @@ export class GameAudio {
     void this.sync();
   }
 
-  leave() {
-    this.desired = undefined;
-    this.current = undefined;
-    this.request++;
-    this.fadeOut(0.6);
+  showMenu() {
+    if (this.desired === 'menu') return;
     this.stopEffects();
+    this.pressure = this.lastPressure = this.pausedByEnd = false;
+    this.desired = 'menu';
+    this.request++;
+    this.mix();
+    void this.sync();
   }
 
   update(ended: boolean, pressure: boolean, cue?: Cue) {
@@ -174,7 +177,7 @@ export class GameAudio {
 
   private async play(cue: Cue) {
     const ctx = this.ctx;
-    if (!ctx || ctx.state !== 'running' || !this.desired || !this.effects) return;
+    if (!ctx || ctx.state !== 'running' || !this.desired || this.desired === 'menu' || !this.effects) return;
     const t = ctx.currentTime, terminal = cue === 'victory' || cue === 'defeat';
     if (!terminal && (t - (this.lastCue.get(cue) ?? -Infinity) < cooldown || t - this.lastEffect < 0.45)) return;
     this.lastCue.set(cue, t); this.lastEffect = t;
