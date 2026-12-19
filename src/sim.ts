@@ -932,6 +932,82 @@ export function peaceAcceptable(s: State, war: War, winnerSide: 'att' | 'def', p
   return cost <= score + exhaustion * 0.5 && score > 0;
 }
 
+// ---------- 割地成片 ----------
+
+/** 某国的陆上疆土分成几块（按城邑相邻）。owners 可临时改写某些城的归属，用来预演割地。 */
+function landPieces(s: State, world: World, id: string, owner: (i: number) => string | null | undefined = (i) => s.provs[i].owner): number[][] {
+  const seen = new Set<number>(), pieces: number[][] = [];
+  for (let i = 0; i < s.provs.length; i++) {
+    if (owner(i) !== id || seen.has(i)) continue;
+    const piece: number[] = [], stack = [i];
+    seen.add(i);
+    while (stack.length) {
+      const c = stack.pop()!;
+      piece.push(c);
+      for (const nb of world.provs[c].neighbors) if (!seen.has(nb) && owner(nb) === id) { seen.add(nb); stack.push(nb); }
+    }
+    pieces.push(piece);
+  }
+  return pieces;
+}
+
+/** 割走 p 之后，owner 的疆土会不会被切成更多块（留下飞地）。 */
+export function wouldSplit(s: State, world: World, owner: string, p: number) {
+  const before = landPieces(s, world, owner).length;
+  const after = landPieces(s, world, owner, (i) => (i === p ? undefined : s.provs[i].owner)).length;
+  return after > before;
+}
+
+export interface Cession { take: { prov: number; to: string }[]; skipped: number[]; swept: number[] }
+
+/**
+ * 议和割地的实际方案，避免飞地和犬牙交错：
+ * 1. 一座城只割给与它接壤的胜方（已割到手的城也算接壤），优先给占着它的那国；
+ *    跟哪个胜方都不接壤的城不割，留给原主。
+ * 2. 割完后，败方若剩下不连本土的零碎（一两座城）且四周只与胜方相邻，一并割给胜方。
+ */
+export function cessionPlan(s: State, world: World, winners: string[], losers: string[], provs: number[]): Cession {
+  const owner = new Map<number, string | null | undefined>();
+  const own = (i: number) => (owner.has(i) ? owner.get(i) : s.provs[i].owner);
+  const take: { prov: number; to: string }[] = [];
+  let left = [...new Set(provs)].filter((p) => { const o = s.provs[p].owner; return !!o && losers.includes(o); });
+  for (let progress = true; progress && left.length;) {
+    progress = false;
+    for (const p of [...left]) {
+      const touch = new Map<string, number>();
+      for (const nb of world.provs[p].neighbors) { const o = own(nb); if (o && winners.includes(o)) touch.set(o, (touch.get(o) ?? 0) + 1); }
+      if (!touch.size) continue;
+      const ctrl = s.provs[p].controller;
+      const to = ctrl && touch.has(ctrl) ? ctrl : [...touch].sort((a, b) => b[1] - a[1] || winners.indexOf(a[0]) - winners.indexOf(b[0]))[0][0];
+      owner.set(p, to); take.push({ prov: p, to });
+      left = left.filter((x) => x !== p);
+      progress = true;
+    }
+  }
+  const swept: number[] = [];
+  for (const id of losers) {
+    if (!s.nations[id]?.alive) continue;
+    const pieces = landPieces(s, world, id, own);
+    if (pieces.length < 2) continue;
+    const cap = s.nations[id].capital;
+    const main = pieces.find((pc) => pc.includes(cap) && own(cap) === id) ?? pieces.reduce((a, b) => (b.length > a.length ? b : a));
+    for (const pc of pieces) {
+      if (pc === main || pc.length > 2) continue;
+      const touch = new Map<string, number>();
+      let foreign = false;
+      for (const p of pc) for (const nb of world.provs[p].neighbors) {
+        const o = own(nb);
+        if (!o || o === id) continue;
+        if (winners.includes(o)) touch.set(o, (touch.get(o) ?? 0) + 1); else foreign = true;
+      }
+      if (foreign || !touch.size) continue;
+      const to = [...touch].sort((a, b) => b[1] - a[1])[0][0];
+      for (const p of pc) { owner.set(p, to); take.push({ prov: p, to }); swept.push(p); }
+    }
+  }
+  return { take, skipped: left, swept };
+}
+
 export function applyPeace(s: State, world: World, war: War, winnerSide: 'att' | 'def', provs: number[], reparations: boolean) {
   // 你只是参战一方、由别国主持议和时，和约不替你作主：你退出这份和约，与敌方另起一场战争，议和由你自己主持
   const me = s.player;
@@ -957,11 +1033,10 @@ export function applyPeace(s: State, world: World, war: War, winnerSide: 'att' |
   const winners = war[winnerSide], losers = war[loserSide];
   const wLead = winners[0], lLead = losers[0];
   const parts: string[] = [];
-  for (const p of provs) {
+  const plan = cessionPlan(s, world, winners, losers, provs);
+  for (const { prov: p, to: taker } of plan.take) {
     const pr = s.provs[p];
-    if (!pr.owner || !losers.includes(pr.owner)) continue;
-    const taker = pr.controller && winners.includes(pr.controller) ? pr.controller : wLead;
-    const from = pr.owner;
+    const from = pr.owner!;
     if (pr.controller !== taker) dropGuard(s, p, 1);
     pr.owner = taker; pr.controller = taker; pr.core = false; pr.ownedSince = s.month; pr.prev = from;
     s.nations[from].stability -= 3;
@@ -969,6 +1044,7 @@ export function applyPeace(s: State, world: World, war: War, winnerSide: 'att' |
     s.claims = s.claims.filter((c) => c.prov !== p || c.by !== taker);
     parts.push(provName(world, p));
   }
+  if (plan.skipped.length) parts.push(`${plan.skipped.map((p) => provName(world, p)).join('、')}与胜方不接壤，仍归原主`);
   if (reparations) {
     const amt = Math.round(Math.min(400, Math.max(30, s.nations[lLead].gold * 0.3)));
     s.nations[lLead].gold -= amt; s.nations[wLead].gold += amt;
@@ -1073,7 +1149,7 @@ export function coalitionThreat(s: State, id: string) {
 export function ultimatumTarget(s: State, world: World, from: string): number | undefined {
   const me = s.player;
   const cand = s.provs.map((p, i) => [p, i] as const).filter(([p, i]) => p.owner === me && p.controller === me && s.nations[me].capital !== i
-    && world.provs[i].neighbors.some((x) => s.provs[x].owner === from));
+    && world.provs[i].neighbors.some((x) => s.provs[x].owner === from) && !wouldSplit(s, world, me, i));
   if (!cand.length || s.provs.filter((p) => p.owner === me).length < 2) return undefined;
   cand.sort((a, b) => (hasClaim(s, from, b[1]) ? 100 : 0) + b[0].dev - ((hasClaim(s, from, a[1]) ? 100 : 0) + a[0].dev));
   return cand[0][1];
@@ -1136,6 +1212,8 @@ export function returnCity(s: State, world: World, by: string, p: number): { ok:
   if (!to || to === by || !s.nations[to].alive) return { ok: false, why: '原主已不在' };
   if (atWar(s, by, to)) return { ok: false, why: '正与原主交战' };
   if (s.nations[by].capital === p) return { ok: false, why: '不能归还都城' };
+  if (!world.provs[p].neighbors.some((x) => s.provs[x].owner === to)) return { ok: false, why: '原主已不与此城接壤，归还会成飞地' };
+  if (wouldSplit(s, world, by, p)) return { ok: false, why: '归还会把你的疆土切成两块' };
   const cut = Math.min(s.nations[by].infamy, pr.dev * 3);
   s.nations[by].infamy -= cut;
   dropGuard(s, p, 1);

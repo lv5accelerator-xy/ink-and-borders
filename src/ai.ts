@@ -2,7 +2,7 @@
 import {
   type State, type War, type Building, COST, ultimatumTarget, realmShare, TECH_IDS, TECH_MAX, techCost, techLevel, upgradeTech, alliesOf, allied, allianceAcceptance, applyPeace, atWar, build,
   buildCost, canAttack, declareWar, defenseOf, enemiesOf, fabricateClaim, hasClaim, claimPending, launchAttack,
-  makeAlliance, neighbors, ownedDev, peaceAcceptable, peaceCost, provinceCost, rand, sideOf, troopCap,
+  makeAlliance, neighbors, ownedDev, peaceAcceptable, peaceCost, provinceCost, cessionPlan, rand, sideOf, troopCap,
   truceUntil, warScore, warsOf, monthlyIncome, recruit, reinforce, recallGuard, incomingAttacks,
 } from './sim';
 import type { World } from './world';
@@ -199,6 +199,8 @@ function peace(s: State, world: World, id: string) {
       for (const [, i] of occupied) {
         const c = provinceCost(s, war, i, other);
         if (cost + c > score) continue;
+        // 只要能和自家连成一片的城，跟自己不接壤的不索要
+        if (cessionPlan(s, world, war[side], war[other], [...provs, i]).skipped.includes(i)) continue;
         provs.push(i); cost += c;
       }
       const reparations = cost + 10 <= score;
@@ -225,6 +227,7 @@ function peace(s: State, world: World, id: string) {
         for (const [, i] of occupied) {
           const c = provinceCost(s, war, i, side);
           if (cost + c > -score * 0.8) break;
+          if (cessionPlan(s, world, war[other], war[side], [...provs, i]).skipped.includes(i)) continue;
           provs.push(i); cost += c;
         }
         n.nextDemand = s.month + 10;

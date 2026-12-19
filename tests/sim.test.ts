@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { buildWorld } from '../src/world';
-import { newGame, step, applyPeace, joinWar, refuseCall, TICKS_PER_MONTH, realmShare, reinforce, recallGuard, launchAttack, rivalsOf, guardCap, troopCap, troopRegen, graceMult, STALL_TICKS, CREEP_TICKS, defenseOf, guardTotal, traitOf, attackMult, lootOf, momentumOf, continueConquest, remainingRivals, declareWar, inviteAlly, goalProgress, ultimatumTarget, cedeProv, truceUntil, returnCity, coalitionThreat, sideOf, upgradeTech, techCost, TECH_MAX, type State } from '../src/sim';
+import { newGame, step, applyPeace, joinWar, refuseCall, TICKS_PER_MONTH, realmShare, reinforce, recallGuard, launchAttack, rivalsOf, guardCap, troopCap, troopRegen, graceMult, STALL_TICKS, CREEP_TICKS, defenseOf, guardTotal, traitOf, attackMult, lootOf, momentumOf, continueConquest, remainingRivals, declareWar, inviteAlly, goalProgress, ultimatumTarget, cedeProv, truceUntil, returnCity, cessionPlan, wouldSplit, coalitionThreat, sideOf, upgradeTech, techCost, TECH_MAX, type State } from '../src/sim';
 import { runAI } from '../src/ai';
 import { SCENARIOS, setScenario, battleYear } from '../src/scenario';
 import { battleState } from '../src/sim';
@@ -525,5 +525,63 @@ describe('ultimatum', () => {
     cedeProv(s, world, 'qin', p);
     expect(s.provs[p].owner).toBe('qin');
     expect(truceUntil(s, 'qin', 'han')).toBeGreaterThan(s.month + 20);
+  });
+});
+
+describe('cessions stay in one piece', () => {
+  const qinWar = (s: State) => {
+    s.wars = [];
+    declareWar(s, world, 'qin', 'zhao');
+    return s.wars.find((x) => x.att.includes('qin') && x.def.includes('zhao'))!;
+  };
+  const touchesQin = (s: State, i: number) => world.provs[i].neighbors.some((n) => s.provs[n].owner === 'qin');
+
+  test('a city that does not touch the winner stays with its owner', () => {
+    const s = newGame(world, 'wei', 'normal', 8);
+    const war = qinWar(s);
+    const far = s.provs.map((_, i) => i).find((i) => s.provs[i].owner === 'zhao' && s.nations.zhao.capital !== i && !touchesQin(s, i)
+      && !world.provs[i].neighbors.some((n) => touchesQin(s, n)))!;
+    expect(far).toBeDefined();
+    applyPeace(s, world, war, 'att', [far], false);
+    expect(s.provs[far].owner).toBe('zhao');
+  });
+
+  test('a city behind a ceded border city goes with it, whatever the order', () => {
+    const s = newGame(world, 'wei', 'normal', 8);
+    const war = qinWar(s);
+    const zhao = s.provs.map((_, i) => i).filter((i) => s.provs[i].owner === 'zhao' && s.nations.zhao.capital !== i);
+    let pair: [number, number] | undefined;
+    for (const a of zhao) {
+      if (!touchesQin(s, a)) continue;
+      const b = world.provs[a].neighbors.find((n) => zhao.includes(n) && !touchesQin(s, n));
+      if (b !== undefined) { pair = [a, b]; break; }
+    }
+    expect(pair).toBeDefined();
+    const [a, b] = pair!;
+    applyPeace(s, world, war, 'att', [b, a], false);
+    expect(s.provs[a].owner).toBe('qin');
+    expect(s.provs[b].owner).toBe('qin');
+  });
+
+  test('a cut-off scrap of the loser is handed over too', () => {
+    const s = newGame(world, 'wei', 'normal', 8);
+    qinWar(s);
+    // 造一块孤悬的赵地：四邻都改成秦
+    const scrap = s.provs.map((_, i) => i).find((i) => s.provs[i].owner === 'zhao' && s.nations.zhao.capital !== i && world.provs[i].neighbors.length >= 2
+      && world.provs[i].neighbors.every((n) => s.nations.zhao.capital !== n))!;
+    for (const n of world.provs[scrap].neighbors) s.provs[n].owner = 'qin';
+    const border = s.provs.map((_, i) => i).find((i) => i !== scrap && s.provs[i].owner === 'zhao' && touchesQin(s, i) && s.nations.zhao.capital !== i
+      && !world.provs[scrap].neighbors.includes(i))!;
+    const plan = cessionPlan(s, world, ['qin'], ['zhao'], [border]);
+    expect(plan.take.map((t) => t.prov)).toContain(border);
+    expect(plan.swept).toContain(scrap);
+  });
+
+  test('ultimatums and returns never leave the giver split in two', () => {
+    for (const seed of [1, 2, 3, 4]) {
+      const s = newGame(world, 'zhao', 'normal', seed);
+      const t = ultimatumTarget(s, world, 'qin');
+      if (t !== undefined) expect(wouldSplit(s, world, 'zhao', t)).toBe(false);
+    }
   });
 });

@@ -4,7 +4,7 @@ import {
   COST, RECRUIT_COST, graceLeft, remainingRivals, continueConquest, CLAIM_MONTHS, totalMonths, WIN_SHARE,
   type Building, type Difficulty, type PlayerEvent, type State, type War,
   allianceAcceptance, allied, alliesOf, applyPeace, atWar, breakAlliance, build, buildCost, canAttack,
-  battleState, claimPending, dateLabel, declareWar, inviteAlly, cedeProv, goalProgress, coalitionThreat, returnCity, COALITION_FORM, COALITION_STRIKE, COALITION_BREAK, INFAMY_DECAY, TECH, TECH_IDS, TECH_MAX, techCost, techLevel, upgradeTech, type TechId, defenseOf, fabricateClaim, hasClaim, joinWar, launchAttack, makeAlliance,
+  battleState, cessionPlan, wouldSplit, claimPending, dateLabel, declareWar, inviteAlly, cedeProv, goalProgress, coalitionThreat, returnCity, COALITION_FORM, COALITION_STRIKE, COALITION_BREAK, INFAMY_DECAY, TECH, TECH_IDS, TECH_MAX, techCost, techLevel, upgradeTech, type TechId, defenseOf, fabricateClaim, hasClaim, joinWar, launchAttack, makeAlliance,
   monthlyIncome, nameOf, overextension, peaceAcceptable, peaceCost, provinceCost, realmShare, recruit, refuseCall,
   retreat, sendGift, sideOf, troopCap, troopRegen, momentumOf, traitOf, MOMENTUM_STEP, TICKS_PER_MONTH, truceUntil, warScore, warsOf, reinforce, recallGuard, incomingAttacks, rivalsOf, guardCap, guardTotal,
 } from './sim';
@@ -62,10 +62,11 @@ function hintPrefs(): { off: boolean; seen: string[] } {
 }
 function storeHints(v: { off: boolean; seen: string[] }) { try { localStorage.setItem(HINT_KEY, JSON.stringify(v)); } catch { /* 忽略 */ } }
 /** 可归还的城邑：议和割来、尚未化为本土、原主还在且未与你交战。 */
-function returnable(s: State, p: number) {
+function returnable(s: State, w: World, p: number) {
   const pr = s.provs[p];
   return pr.owner === s.player && pr.controller === s.player && !pr.core && !!pr.prev && pr.prev !== s.player
-    && s.nations[pr.prev].alive && !atWar(s, s.player, pr.prev) && s.nations[s.player].capital !== p;
+    && s.nations[pr.prev].alive && !atWar(s, s.player, pr.prev) && s.nations[s.player].capital !== p
+    && w.provs[p].neighbors.some((x) => s.provs[x].owner === pr.prev) && !wouldSplit(s, w, s.player, p);
 }
 
 function chip(color: string) { return `<i class="chip" style="background:${color}"></i>`; }
@@ -470,7 +471,7 @@ export class UI {
       if (inc.length) parts.push(`<div class="alarm-box"><b>敌军来犯</b>${inc.map((a) => `<div class="row">${chip(s.nations[a.by].color)}${nm(s, a.by)}<span class="mono" id="thr-${a.id}"></span></div>`).join('')}</div>`);
       parts.push(`<button class="btn ${inc.length ? 'primary' : ''} wide" data-a="reinforce" data-id="${p}" title="把兵派到这座城驻守；驻军守城比分散在全国更顶用">增援 · 派兵 <span id="v-send3">${formatTroops(s.nations[s.player].troops * this.host.ratio)}</span></button>`);
       if (pr.guard > 0) parts.push(`<button class="btn wide" data-a="recall" data-id="${p}" title="${inc.length ? '受攻时撤出折损两成' : '全数撤回'}">撤回驻军</button>`);
-      if (returnable(s, p)) parts.push(`<button class="btn wide" data-a="return-city" data-id="${p}" title="归还议和割来、尚未化为本土的城邑：退回当初所涨的恶名，原主好感大增">归还${nm(s, pr.prev!)} · 恶名 -${Math.round(Math.min(s.nations[s.player].infamy, pr.dev * 3))}</button>`);
+      if (returnable(s, this.host.world, p)) parts.push(`<button class="btn wide" data-a="return-city" data-id="${p}" title="归还议和割来、尚未化为本土的城邑：退回当初所涨的恶名，原主好感大增">归还${nm(s, pr.prev!)} · 恶名 -${Math.round(Math.min(s.nations[s.player].infamy, pr.dev * 3))}</button>`);
     }
 
     // 建设
@@ -569,7 +570,7 @@ export class UI {
     const th = coalitionThreat(s, s.player);
     const months = (to: number) => Math.max(0, Math.ceil((inf - to) / INFAMY_DECAY));
     const people = (ids: string[]) => ids.map((m) => `${chip(s.nations[m].color)}${nm(s, m)}`).join('、');
-    const ret = s.provs.map((_, i) => i).filter((i) => returnable(s, i));
+    const ret = s.provs.map((_, i) => i).filter((i) => returnable(s, this.host.world, i));
     const w = this.host.world;
     const situation = th.members.length
       ? `<p><b>合纵抗你：</b>${people(th.members)}。</p><p>合纵兵力约 ${formatTroops(th.ours)}，你方（盟友算一半）约 ${formatTroops(th.theirs)}。${th.strong ? `<b class="down">兵力足以来伐</b>，恶名到 ${COALITION_STRIKE} 就会动手。` : `兵力不及你方九成，眼下不敢来伐。`}恶名降到 ${COALITION_BREAK} 以下合纵自散，约需 ${months(COALITION_BREAK)} 个月。</p>`
@@ -679,7 +680,10 @@ export class UI {
     const givable = s.provs.map((p, i) => [p, i] as const).filter(([p]) => p.owner && war[side].includes(p.owner) && p.controller && war[other].includes(p.controller));
     const list = concede ? givable : demandable;
     const loser = concede ? side : other;
-    const chosen = list.filter(([, i]) => picked.has(i)).map(([, i]) => i);
+    const asked = list.filter(([, i]) => picked.has(i)).map(([, i]) => i);
+    // 割地要连成片：与胜方不接壤的城割不成，败方剩下的零碎飞地一并划给胜方
+    const plan = cessionPlan(s, w, war[loser === side ? other : side], war[loser], asked);
+    const chosen = asked.filter((i) => !plan.skipped.includes(i));
     const cost = peaceCost(s, war, chosen, rep, loser);
     let ok: boolean;
     if (concede) {
@@ -689,13 +693,15 @@ export class UI {
     } else ok = peaceAcceptable(s, war, side, chosen, rep);
     const white = !chosen.length && !rep;
     const items = list.map(([p, i]) => `<label class="pick"><input type="checkbox" name="p" value="${i}" ${picked.has(i) ? 'checked' : ''}/>
-      ${chip(s.nations[p.owner!].color)}${esc(w.provs[i].name)}<small>发展 ${p.dev}</small><b>${provinceCost(s, war, i, loser)}</b></label>`).join('');
+      ${chip(s.nations[p.owner!].color)}${esc(w.provs[i].name)}<small>${plan.skipped.includes(i) ? '与胜方不接壤，割不成' : `发展 ${p.dev}`}</small><b>${provinceCost(s, war, i, loser)}</b></label>`).join('');
+    const swept = plan.swept.length ? `<p class="muted">附带划归：${plan.swept.map((i) => esc(w.provs[i].name)).join('、')}（割后成了孤悬的飞地）</p>` : '';
     this.modal.className = 'show';
     this.modal.innerHTML = `<div class="dialog peace"><h2>${esc(war.name)} · 议和</h2>
       <p>战争分数 <b class="${score >= 0 ? 'up' : 'down'}">${score > 0 ? '+' : ''}${score}</b>　交战 ${s.month - war.start} 个月</p>
       <form>
         <div class="seg"><label><input type="radio" name="mode" value="take" ${concede ? '' : 'checked'}/>索取</label><label><input type="radio" name="mode" value="give" ${concede ? 'checked' : ''}/>求和（让出）</label></div>
         <div class="picks">${items || `<p class="muted">${concede ? '敌方没有占领你的城邑。' : '你还没有占领敌方城邑。占领越多，能索取的越多。'}</p>`}</div>
+        ${swept}
         <label class="pick"><input type="checkbox" name="rep" ${rep ? 'checked' : ''}/>${concede ? '支付赔款' : '索要赔款'}<small>国库三成，最多 400 金</small><b>10</b></label>
       </form>
       <p class="verdict ${ok ? 'up' : 'down'}">${white ? '白和：各守疆界。' : `条件合计 ${cost} 分。`}${ok ? '对方会接受。' : concede ? '对方嫌不够。' : '对方不会接受，战果还不够。'}</p>
