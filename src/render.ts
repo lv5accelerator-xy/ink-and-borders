@@ -30,6 +30,7 @@ export class Renderer {
   private labels: { id: string; x: number; y: number; size: number }[] = [];
   private labelVersion = -1;
   private front: { key: string; pts: Float32Array } = { key: '', pts: new Float32Array(0) };
+  private frontRaw: { key: string; pts: number[] } = { key: '', pts: [] };
   cam: Camera = { x: 0, y: 0, zoom: 1 };
   dpr = 1;
 
@@ -252,22 +253,14 @@ export class Renderer {
   /** 前线：玩家与交战国接壤的边界，按格子边算出，再等距取点。 */
   private frontPoints(s: State) {
     const enemies = new Set(warsOf(s, s.player).flatMap((w) => (w.att.includes(s.player) ? w.def : w.att)));
-    const key = `${s.mapVersion}:${s.player}:${[...enemies].sort().join(',')}`;
+    const rawKey = `${s.mapVersion}:${s.player}:${[...enemies].sort().join(',')}`;
+    // 屏幕上大约每 14 像素一个 ✕：按缩放分档重取点，放大缩小都连成一条线
+    const bucket = Math.round(Math.log(this.cam.zoom) / Math.log(1.4));
+    const key = `${rawKey}:${bucket}`;
     if (this.front.key === key) return this.front.pts;
-    const { W, H, cellProv } = this.world;
-    const ctrl = (c: number) => { const p = cellProv[c]; return p < 0 ? null : s.provs[p].controller; };
-    const raw: number[] = [];
-    if (enemies.size) {
-      const mine = (c: number) => ctrl(c) === s.player;
-      const foe = (c: number) => { const o = ctrl(c); return !!o && enemies.has(o); };
-      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-        const c = y * W + x;
-        if (x + 1 < W && ((mine(c) && foe(c + 1)) || (foe(c) && mine(c + 1)))) raw.push((x + 1) * S, (y + 0.5) * S);
-        if (y + 1 < H && ((mine(c) && foe(c + W)) || (foe(c) && mine(c + W)))) raw.push((x + 0.5) * S, (y + 1) * S);
-      }
-    }
-    // 等距取点：相邻两个 ✕ 至少隔 GAP 像素
-    const GAP = 11, cell = GAP, grid = new Map<number, number[]>();
+    if (this.frontRaw.key !== rawKey) this.frontRaw = { key: rawKey, pts: this.frontEdges(s, enemies) };
+    const raw = this.frontRaw.pts;
+    const GAP = Math.max(3, 14 / Math.pow(1.4, bucket)), cell = GAP, grid = new Map<number, number[]>();
     const out: number[] = [];
     for (let i = 0; i < raw.length; i += 2) {
       const x = raw[i], y = raw[i + 1], gx = Math.floor(x / cell), gy = Math.floor(y / cell);
@@ -285,11 +278,28 @@ export class Renderer {
     return this.front.pts;
   }
 
+  /** 玩家与交战国之间的格子边中点。 */
+  private frontEdges(s: State, enemies: Set<string>) {
+    const { W, H, cellProv } = this.world;
+    const ctrl = (c: number) => { const p = cellProv[c]; return p < 0 ? null : s.provs[p].controller; };
+    const raw: number[] = [];
+    if (enemies.size) {
+      const mine = (c: number) => ctrl(c) === s.player;
+      const foe = (c: number) => { const o = ctrl(c); return !!o && enemies.has(o); };
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const c = y * W + x;
+        if (x + 1 < W && ((mine(c) && foe(c + 1)) || (foe(c) && mine(c + 1)))) raw.push((x + 1) * S, (y + 0.5) * S);
+        if (y + 1 < H && ((mine(c) && foe(c + W)) || (foe(c) && mine(c + W)))) raw.push((x + 0.5) * S, (y + 1) * S);
+      }
+    }
+    return raw;
+  }
+
   private drawFront(ctx: CanvasRenderingContext2D, s: State) {
     const pts = this.frontPoints(s);
     if (!pts.length) return;
     const z = this.cam.zoom;
-    const h = Math.max(1.6, Math.min(4.2, 6 / z)); // ✕ 的半边长，屏幕上大致不变
+    const h = 4.5 / z; // ✕ 的半边长，屏幕上约 4.5 像素
     ctx.lineCap = 'round';
     for (const pass of [0, 1]) {
       ctx.strokeStyle = pass ? 'rgba(214, 38, 30, 0.95)' : 'rgba(40, 8, 4, 0.75)';
