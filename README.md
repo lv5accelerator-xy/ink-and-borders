@@ -6,6 +6,8 @@
 
 英文名 Ink & Borders。以中国古代经典战役为剧本的单机实时“填色”争霸网页游戏：选一个剧本、一方势力，在古代中国山河上募兵、进军、宣战、议和。剧本有战国秦灭六国、楚汉争霸、三国赤壁、隋末群雄。浏览器本地运行，无需安装、无需联网服务。
 
+**[▶ 打开试玩页](https://claude.ai/artifact/FhdpWigVwC3eSQM4yxVxHg)**：最新版本，浏览器直接玩。目前只有仓库主人登录 Claude 后能打开；其他人可以按下面“本地运行”自己构建。
+
 ![舆图：七雄疆域、进军箭头与沦陷区斜纹](docs/images/screenshot-map.webp)
 
 ## 玩法
@@ -92,7 +94,8 @@ npm run preview    # 预览 dist/
 | `index.html` | 入口页 |
 | `src/sim.ts` | 规则核心：兵力、经济、进攻、宣称、战争分数、议和、恶名、合纵、胜负；不依赖画面 |
 | `src/ai.ts` | 电脑国家的决策 |
-| `src/scenario.ts` | 战国剧本：列国、城邑、初始关系与战役纪事 |
+| `src/scenario.ts` | 剧本登记处：剧本结构、切换当前剧本 |
+| `src/scenarios/` | 各剧本数据：战国、楚汉、三国、隋末的势力、城邑、国策、初始关系与战役纪事 |
 | `src/world.ts` | 由地图数据生成省份与邻接 |
 | `src/render.ts`、`src/ui.ts`、`src/main.ts` | Canvas 舆图、界面与输入 |
 | `src/save.ts` | 存档与设置 |
