@@ -1,5 +1,6 @@
 // 入口：生成地图、游戏循环、地图上的鼠标与触摸操作。
 import { runAI } from './ai';
+import { AudioEvents, GameAudio } from './audio';
 import { Renderer } from './render';
 import { clearSave, loadGame, loadSettings, saveGame, saveMeta, storeSettings } from './save';
 import { TPS, step, type Difficulty, type State } from './sim';
@@ -20,6 +21,8 @@ let world = worldFor('warring');
 const canvas = document.getElementById('map') as HTMLCanvasElement;
 const renderer = new Renderer(canvas, world, `${import.meta.env.BASE_URL}terrain.webp`);
 const settings = loadSettings();
+const gameAudio = new GameAudio();
+const audioEvents = new AudioEvents();
 
 let state: State | null = null;
 let lastSpeed = 1;
@@ -58,7 +61,7 @@ const host: UIHost = {
   save: () => (state ? saveGame(state) : false),
   quitToMenu() {
     if (state && !state.ended) saveGame(state);
-    state = null; host.selected = -1; host.speed = 0;
+    state = null; host.selected = -1; host.speed = 0; gameAudio.leave(); audioEvents.reset();
     renderer.cam.zoom = renderer.fitZoom();
     renderer.clamp();
     ui.showMenu();
@@ -77,8 +80,10 @@ function useWorld(scenario: string) {
 
 const ui = new UI(host);
 ui.loadLayout();
+gameAudio.mount(document.getElementById('audio-controls')!);
 
 function start() {
+  if (state) { audioEvents.reset(state); gameAudio.enter(state.scenario); void gameAudio.unlock(); }
   ui.enterGame();
   const cap = world.provs[state!.nations[state!.player].capital];
   renderer.focus(cap.cx, cap.cy, 2.2);
@@ -104,6 +109,10 @@ function loop(now: number) {
     const year = Math.floor(state.month / 12);
     if (year !== lastSavedYear) { lastSavedYear = year; saveGame(state); }
   } else acc = 0;
+  if (state) {
+    const { ended, pressured, cue } = audioEvents.update(state);
+    gameAudio.update(ended, pressured, cue);
+  }
   renderer.draw(state, host.selected, now);
   ui.frame();
   requestAnimationFrame(loop);
