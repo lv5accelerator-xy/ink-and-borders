@@ -30,9 +30,16 @@ let preview: State | null = null;
 let previewKey = '';
 let camGoal: { x: number; y: number; zoom: number } | null = null;
 let drift = true;
-function goalFor(cx: number, cy: number, zf: number) {
+function goalFor(cx: number, cy: number, zf: number, side = false) {
   const keep = { ...renderer.cam };
   renderer.focus(cx, cy, zf);
+  if (side) {
+    // 选国时右侧（窄屏是下方）有档案栏，把所选之国挪到露出来的那块地图中间
+    const r = renderer.canvas.getBoundingClientRect();
+    if (r.width > 640) renderer.cam.x += (Math.min(400, r.width * 0.42) + 22) / 2 / renderer.cam.zoom;
+    else renderer.cam.y += (r.height * 0.28) / renderer.cam.zoom;
+    renderer.clamp();
+  }
   const g = { ...renderer.cam };
   Object.assign(renderer.cam, keep);
   return g;
@@ -100,7 +107,7 @@ const host: UIHost = {
       previewKey = key;
       drift = !pick;
       const cap = world.provs[preview.nations[who].capital];
-      camGoal = pick ? goalFor(cap.cx, cap.cy, 1.8) : goalFor(world.W / 2, world.H / 2, 1.25);
+      camGoal = pick ? goalFor(cap.cx, cap.cy, 1.8, true) : goalFor(world.W / 2, world.H / 2, renderer.coverFactor() * 1.12);
       if (first) Object.assign(renderer.cam, camGoal);
     }
     return preview;

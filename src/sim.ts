@@ -164,7 +164,7 @@ export function newGame(world: World, player: string, difficulty: Difficulty, se
   for (const n of Object.values(nations)) n.troops = Math.round(troopCap(s, world, n.id) * 0.6);
   for (const w of INITIAL_WARS) s.wars.push({ id: s.nextId++, name: w.name, att: [...w.att], def: [...w.def], start: w.start ?? 0 });
   const me = nations[player].full;
-  log(s, `${dateLabel(0)}，${SCENARIO.opening}天下大势，由你执掌${me}${/[国室楚魏周越]$/.test(me) ? '' : '一方'}。`, 'info');
+  log(s, `${SCENARIO.opening}天下大势，由你执掌${me}${/[国室楚魏周越]$/.test(me) ? '' : '一方'}。`, 'info');
   return s;
 }
 

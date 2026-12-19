@@ -65,6 +65,12 @@ export class Renderer {
     this.canvas.height = Math.round(r.height * this.dpr);
   }
 
+  /** 铺满屏幕（不留黑边）所需的缩放，相对 fitZoom 的倍数。 */
+  coverFactor() {
+    const r = this.canvas.getBoundingClientRect();
+    return Math.max(r.width / this.mapW, r.height / this.mapH) / Math.max(1e-6, this.fitZoom());
+  }
+
   fitZoom() {
     const r = this.canvas.getBoundingClientRect();
     return Math.min(r.width / this.mapW, r.height / this.mapH);

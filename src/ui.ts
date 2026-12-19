@@ -128,6 +128,7 @@ export class UI {
     const body = page === 'scenario' ? this.scenarioPage() : page === 'nation' ? this.nationPage()
       : page === 'settings' ? this.settingsPage() : page === 'howto' ? this.howtoPage() : this.titlePage(page === 'gate');
     document.body.classList.add('on-front');
+    document.body.classList.toggle('front-blur', page !== 'nation');
     this.modal.className = 'show front';
     this.modal.innerHTML = `<div class="front-screen ${page}" ${page === 'gate' ? 'data-a="gate"' : ''}>${body}</div>`;
   }
@@ -166,6 +167,7 @@ export class UI {
         <b class="name">${esc(x.name)}</b>
         <span class="years">${spanLabel(x)}</span>
         <span class="intro">${esc(x.intro)}</span>
+        <span class="fights">${Object.values(x.battles).map((b) => b.split('（')[0]).slice(0, 6).map((b) => `<em>${esc(b)}</em>`).join('')}</span>
         <span class="meta">可选势力 ${playableOf(x).length} · 经典战役 ${Object.keys(x.battles).length}</span>
         <span class="seals">${playableOf(x).map((d) => `<i style="background:${d.color}" title="${esc(d.full)}">${esc(d.name)}</i>`).join('')}</span>
       </button>`).join('');
@@ -201,7 +203,7 @@ export class UI {
           <dt>盟友</dt><dd>${pals.map((x) => esc(s.nations[x].name)).join('、') || '无'}</dd><dt>交战</dt><dd class="${foes.length ? 'down' : ''}">${foes.map((x) => esc(s.nations[x].name)).join('、') || '无'}</dd></dl>
         <div class="diff"><span>难度</span><div class="seg">${diffs.map(([k, tt, tip]) => `<button class="${k === this.menuDiff ? 'on' : ''}" data-a="diff" data-id="${k}" title="${tip}">${tt}</button>`).join('')}</div></div>
         <p class="muted small">${diffs.find(([k]) => k === this.menuDiff)![2]}</p>
-        <button class="go" data-a="start">执掌${esc(d.name)} · 开局</button>
+        <button class="go" data-a="start">执掌${esc(d.full)} · 开局</button>
       </aside>`;
   }
 
@@ -224,6 +226,7 @@ export class UI {
   private showPrologue(s: State) {
     const sc = scenarioById(s.scenario);
     const me = s.nations[s.player];
+    document.body.classList.add('on-front', 'front-blur', 'in-prologue');
     this.modal.className = 'show front';
     this.modal.innerHTML = `<div class="front-screen prologue" data-a="prologue-go">
       <div class="ink-veil"></div>
@@ -259,7 +262,7 @@ export class UI {
 
   enterGame(prologue = false) {
     this.screen = 'game';
-    document.body.classList.remove('on-front');
+    document.body.classList.remove('on-front', 'front-blur');
     this.modal.className = '';
     this.modal.innerHTML = '';
     this.sig = '';
@@ -660,7 +663,7 @@ export class UI {
       case 'front': this.page = id as typeof this.page; this.renderFront(); return;
       case 'scen-go': this.menuScenario = id; setScenario(id); if (!PLAYABLE.includes(this.menuPick)) this.menuPick = PLAYABLE[0]; this.page = 'nation'; this.renderFront(); return;
       case 'audio-pref': this.host.audioPref(id as 'music' | 'effects', true); this.renderFront(); return;
-      case 'prologue-go': this.closeModal(); this.toast('已暂停。看清局势后按 1 或点 1× 开始。'); return;
+      case 'prologue-go': document.body.classList.remove('on-front', 'front-blur', 'in-prologue'); this.closeModal(); this.toast('已暂停。看清局势后按 1 或点 1× 开始。'); return;
       case 'pick': this.menuPick = id; this.renderFront(); return;
       case 'diff': this.menuDiff = id as Difficulty; this.renderFront(); return;
       case 'start': this.host.newGame(this.menuPick, this.menuDiff, this.menuScenario); return;
