@@ -340,8 +340,12 @@ body.on-front #map { transition: filter 0.6s; }
 body.in-prologue #hud { opacity: 0; pointer-events: none; }
 #hud { transition: opacity 0.5s; }
 .front-screen.prologue .ink-veil { background: radial-gradient(ellipse 60% 55% at 50% 50%, rgb(var(--veil) / 0.55), rgb(var(--veil) / 0.9)); }
-.card.tech .row small.muted { font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.card.tech .row { grid-template-columns: 2.4em 2.2em minmax(0, 1fr) auto; margin: 0; padding: 5px 0; border-top: 1px solid var(--c-line); }
+/* 国力每项两行：名称、等级、升级在上，效果说明在下，不再被截断 */
+.card.tech .row { grid-template-columns: auto 1fr auto; grid-template-areas: "name lv btn" "what what what"; row-gap: 0; margin: 0; padding: 6px 0; border-top: 1px solid var(--c-line); }
+.card.tech .row b { grid-area: name; }
+.card.tech .row .lv { grid-area: lv; }
+.card.tech .row small.muted { grid-area: what; font-size: var(--fs-xs); }
+.card.tech .row .btn { grid-area: btn; }
 .card.tech .row:first-of-type { border-top: 0; }
 .card.tech .btn { border: 0; background: none; padding: 2px 0; color: var(--c-cinnabar); font-weight: 600; }
 .card.tech .btn:disabled { color: var(--c-muted); }
