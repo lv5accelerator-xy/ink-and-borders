@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { buildWorld } from '../src/world';
-import { newGame, step, applyPeace, joinWar, refuseCall, TICKS_PER_MONTH, realmShare, reinforce, recallGuard, launchAttack, rivalsOf, guardCap, troopCap, troopRegen, graceMult, STALL_TICKS, CREEP_TICKS, defenseOf, guardTotal, traitOf, attackMult, lootOf, momentumOf, continueConquest, remainingRivals, type State } from '../src/sim';
+import { newGame, step, applyPeace, joinWar, refuseCall, TICKS_PER_MONTH, realmShare, reinforce, recallGuard, launchAttack, rivalsOf, guardCap, troopCap, troopRegen, graceMult, STALL_TICKS, CREEP_TICKS, defenseOf, guardTotal, traitOf, attackMult, lootOf, momentumOf, continueConquest, remainingRivals, declareWar, inviteAlly, upgradeTech, techCost, TECH_MAX, type State } from '../src/sim';
 import { runAI } from '../src/ai';
 import { SCENARIOS, setScenario, battleYear } from '../src/scenario';
 import { battleState } from '../src/sim';
@@ -367,5 +367,66 @@ describe('auto defence', () => {
     const { s, fronts } = invaded(0);
     for (let t = 0; t < 10; t++) { step(s, world); s.events.length = 0; }
     for (const p of fronts) expect(s.provs[p].guard).toBe(0);
+  });
+});
+
+describe('allies join only when invited', () => {
+  function pact() {
+    const s = newGame(world, 'zhao', 'normal', 7);
+    s.alliances = [['zhao', 'yan']];
+    s.opinion.yan.zhao = 80;
+    return s;
+  }
+
+  test('declaring war does not drag the ally in', () => {
+    const s = pact();
+    const r = declareWar(s, world, 'zhao', 'wei');
+    expect(r.ok).toBe(true);
+    expect(r.war!.att).toEqual(['zhao']);
+  });
+
+  test('being attacked does not drag the ally in either', () => {
+    const s = pact();
+    const r = declareWar(s, world, 'wei', 'zhao');
+    expect(r.war!.def).not.toContain('yan');
+  });
+
+  test('a friendly ally accepts the invitation, and can be asked only once', () => {
+    const s = pact();
+    const war = declareWar(s, world, 'wei', 'zhao').war!;
+    expect(inviteAlly(s, war, 'yan').ok).toBe(true);
+    expect(war.def).toContain('yan');
+    expect(inviteAlly(s, war, 'yan').ok).toBe(false);
+  });
+
+  test('a cold ally declines but keeps the alliance', () => {
+    const s = pact();
+    s.opinion.yan.zhao = -60;
+    const war = declareWar(s, world, 'zhao', 'wei').war!;
+    expect(inviteAlly(s, war, 'yan').ok).toBe(false);
+    expect(war.att).not.toContain('yan');
+    expect(s.alliances).toContainEqual(['zhao', 'yan']);
+  });
+});
+
+describe('national upgrades', () => {
+  test('each level costs more, caps at five, and raises the stat', () => {
+    const s = newGame(world, 'qin', 'normal', 3);
+    s.nations.qin.gold = 5000;
+    const cap0 = troopCap(s, world, 'qin'), atk0 = attackMult(s, 'qin');
+    const costs: number[] = [];
+    for (let i = 0; i < TECH_MAX; i++) { costs.push(techCost(s, 'qin', 'levy')); expect(upgradeTech(s, 'qin', 'levy').ok).toBe(true); }
+    expect(costs).toEqual([...costs].sort((a, b) => a - b));
+    expect(upgradeTech(s, 'qin', 'levy').ok).toBe(false);
+    expect(troopCap(s, world, 'qin')).toBeGreaterThan(cap0 * 1.25);
+    upgradeTech(s, 'qin', 'arms');
+    expect(attackMult(s, 'qin')).toBeCloseTo(atk0 * 1.08, 5);
+  });
+
+  test('not enough gold, no upgrade', () => {
+    const s = newGame(world, 'qin', 'normal', 3);
+    s.nations.qin.gold = 10;
+    expect(upgradeTech(s, 'qin', 'farm').ok).toBe(false);
+    expect(s.nations.qin.gold).toBe(10);
   });
 });

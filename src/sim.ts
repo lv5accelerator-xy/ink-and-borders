@@ -27,6 +27,7 @@ export interface Nation {
   momentumUntil: number; // 势头保持到哪一个月
   strength: number;      // 剧本给的兵力系数
   passive?: boolean;     // 电脑执掌时从不主动宣战
+  tech?: Partial<Record<TechId, number>>; // 花金钱升级的国力，各 0–5 级
 }
 
 export interface Prov {
@@ -39,7 +40,7 @@ export interface Prov {
 }
 
 export interface Attack { id: number; by: string; target: number; troops: number; progress: number; met?: string[]; stall?: number; age?: number; snap?: number; }
-export interface War { id: number; name: string; att: string[]; def: string[]; start: number; }
+export interface War { id: number; name: string; att: string[]; def: string[]; start: number; invited?: string[]; }
 export interface Claim { by: string; prov: number; ready: number; }
 export interface Truce { a: string; b: string; until: number; }
 export interface LogEntry { month: number; text: string; kind: 'info' | 'war' | 'peace' | 'battle' | 'diplo' | 'bad' | 'good'; }
@@ -135,7 +136,7 @@ export function newGame(world: World, player: string, difficulty: Difficulty, se
       ai: d.ai, minor: d.minor, alive: true, troops: 0, gold: d.minor ? 40 : 120,
       // 剧本里的兵力系数与开局稳定度是给电脑对局调的平衡：压低的只压电脑，玩家执掌时不吃亏
       stability: d.id === player ? Math.max(d.stability ?? 60, 50) : d.stability ?? 60,
-      infamy: INITIAL_INFAMY[d.id] ?? 0, nextDemand: 0, momentum: 0, momentumUntil: 0,
+      infamy: INITIAL_INFAMY[d.id] ?? 0, nextDemand: 0, momentum: 0, momentumUntil: 0, tech: {},
       strength: d.id === player ? Math.max(1, d.strength ?? 1) : d.strength ?? 1, passive: d.passive,
     };
   }
@@ -203,9 +204,37 @@ export function momentumOf(s: State, id: string) {
   return n.momentum > 0 && n.momentumUntil >= s.month ? n.momentum : 0;
 }
 
-/** 攻城推进速度倍数：国策 × 势如破竹。 */
+// ---------- 国力：花金钱升级 ----------
+
+export type TechId = 'arms' | 'walls' | 'levy' | 'farm' | 'post';
+export const TECH: Record<TechId, { name: string; what: string; step: number }> = {
+  arms: { name: '军械', what: '攻城推进', step: 0.08 },
+  walls: { name: '城防', what: '城邑守备', step: 0.08 },
+  levy: { name: '征募', what: '兵力上限', step: 0.06 },
+  farm: { name: '屯田', what: '每月收入', step: 0.08 },
+  post: { name: '驿传', what: '兵力回复', step: 0.12 },
+};
+export const TECH_IDS = Object.keys(TECH) as TechId[];
+export const TECH_MAX = 5;
+export function techLevel(s: State, id: string, t: TechId) { return s.nations[id].tech?.[t] ?? 0; }
+export function techMult(s: State, id: string, t: TechId) { return 1 + TECH[t].step * techLevel(s, id, t); }
+/** 每级越来越贵：100、160、256、410、655 金。 */
+export function techCost(s: State, id: string, t: TechId) { return Math.round(100 * Math.pow(1.6, techLevel(s, id, t))); }
+export function upgradeTech(s: State, id: string, t: TechId): { ok: boolean; why?: string } {
+  const n = s.nations[id];
+  const lv = techLevel(s, id, t);
+  if (lv >= TECH_MAX) return { ok: false, why: `${TECH[t].name}已满级` };
+  const cost = techCost(s, id, t);
+  if (n.gold < cost) return { ok: false, why: `需要 ${cost} 金` };
+  n.gold -= cost;
+  (n.tech ??= {})[t] = lv + 1;
+  if (id === s.player) log(s, `${TECH[t].name}升至 ${lv + 1} 级，${TECH[t].what} +${Math.round(TECH[t].step * (lv + 1) * 100)}%。`, 'good');
+  return { ok: true };
+}
+
+/** 攻城推进速度倍数：国策 × 势如破竹 × 军械。 */
 export function attackMult(s: State, id: string) {
-  return traitOf(s, id).attack * (1 + MOMENTUM_STEP * momentumOf(s, id));
+  return traitOf(s, id).attack * (1 + MOMENTUM_STEP * momentumOf(s, id)) * techMult(s, id, 'arms');
 }
 
 /** 攻破敌城（非蛮荒）所得：缴获钱粮，收编降卒。 */
@@ -221,7 +250,7 @@ export function troopCap(s: State, world: World, id: string) {
     void i;
   });
   void world;
-  return Math.round(cap * aiBonus(s, id) * (s.nations[id].strength ?? 1));
+  return Math.round(cap * aiBonus(s, id) * (s.nations[id].strength ?? 1) * techMult(s, id, 'levy'));
 }
 
 export function monthlyIncome(s: State, id: string) {
@@ -230,7 +259,7 @@ export function monthlyIncome(s: State, id: string) {
     if (p.owner !== id || p.controller !== id) continue;
     g += p.dev * (p.core ? 0.6 : 0.3) + (p.market ? 1 + p.dev * 0.3 : 0) + (p.city ? 0.5 : 0);
   }
-  g *= econMult(s, id) * aiBonus(s, id);
+  g *= econMult(s, id) * aiBonus(s, id) * techMult(s, id, 'farm');
   const upkeep = (s.nations[id].troops + guardTotal(s, id)) * 0.003;
   return g - upkeep;
 }
@@ -335,7 +364,7 @@ export function defenseOf(s: State, world: World, p: number): number {
   const d = s.nations[pr.controller];
   const cells = Math.max(1, controlledCells(s, world, d.id));
   const share = (d.troops / cells) * world.provs[p].cells.length;
-  return (share * 1.4 + pr.guard * GUARD_MULT + pr.dev * 30) * tm * traitOf(s, d.id).defense;
+  return (share * 1.4 + pr.guard * GUARD_MULT + pr.dev * 30) * tm * traitOf(s, d.id).defense * techMult(s, d.id, 'walls');
 }
 
 /** 攻势毫无进展多少刻后自行撤回（约 6 秒）。 */
@@ -707,6 +736,8 @@ export function declareWar(s: State, world: World, by: string, target: string): 
 }
 
 function callAlly(s: State, war: War, ally: string, side: 'att' | 'def', caller: string) {
+  // 你的盟友只在你邀请时参战
+  if (caller === s.player) return;
   if (ally === s.player) {
     s.events.push({ id: s.nextId++, kind: 'callToArms', from: caller, warId: war.id, side });
     return;
@@ -715,6 +746,37 @@ function callAlly(s: State, war: War, ally: string, side: 'att' | 'def', caller:
   // 被国策“远交近攻”的国家攻打时，盟友更不敢来援
   const will = side === 'def' ? 25 + traitOf(s, enemyLeader).allyWill : -5;
   if ((s.opinion[ally][caller] ?? 0) + will + (-(s.opinion[ally][enemyLeader] ?? 0)) * 0.3 >= 0) joinWar(s, war, ally, side);
+}
+
+/** 你邀请盟友参战。盟友按好感和敌我形势决定，拒绝不断盟，但同一场战争只能请一次。 */
+export function inviteAlly(s: State, war: War, ally: string): { ok: boolean; why: string } {
+  const me = s.player;
+  const side = war.att.includes(me) ? 'att' : war.def.includes(me) ? 'def' : null;
+  if (!side) return { ok: false, why: '你不在这场战争中' };
+  if (!allied(s, me, ally) || !s.nations[ally].alive) return { ok: false, why: '对方不是你的盟国' };
+  if (war.att.includes(ally) || war.def.includes(ally)) return { ok: false, why: '对方已在战中' };
+  if ((war.invited ?? []).includes(ally)) return { ok: false, why: '这场战争已经请过了' };
+  (war.invited ??= []).push(ally);
+  const enemies = side === 'att' ? war.def : war.att;
+  const leader = enemies[0];
+  const name = nameOf(s, ally);
+  if (enemies.some((e) => allied(s, ally, e))) {
+    log(s, `${name}与${nameOf(s, leader)}亦有盟约，婉拒参战。`, 'diplo');
+    return { ok: false, why: `${name}与敌方也有盟约，婉拒参战` };
+  }
+  if (enemies.some((e) => truceUntil(s, ally, e))) {
+    log(s, `${name}与${nameOf(s, leader)}尚在停战期，婉拒参战。`, 'diplo');
+    return { ok: false, why: `${name}与敌方尚在停战期，婉拒参战` };
+  }
+  const will = side === 'def' ? 30 + traitOf(s, leader).allyWill : 5;
+  const score = (s.opinion[ally][me] ?? 0) + will - (s.opinion[ally][leader] ?? 0) * 0.3;
+  if (score >= 0) {
+    joinWar(s, war, ally, side);
+    addOpinion(s, ally, me, -5);
+    return { ok: true, why: `${name}应邀参战` };
+  }
+  log(s, `${name}婉拒参加${war.name}。`, 'diplo');
+  return { ok: false, why: `${name}婉拒参战，好感不够` };
 }
 
 export function joinWar(s: State, war: War, who: string, side: 'att' | 'def') {
@@ -1048,7 +1110,7 @@ export function troopRegen(s: State, world: World, id: string) {
   const cap = troopCap(s, world, id);
   const f = cap > 0 ? s.nations[id].troops / cap : 1;
   if (f >= 1) return 0;
-  return cap * 0.0009 * (4 * f * (1 - f) + 0.15) * econMult(s, id) * aiBonus(s, id);
+  return cap * 0.0009 * (4 * f * (1 - f) + 0.15) * econMult(s, id) * aiBonus(s, id) * techMult(s, id, 'post');
 }
 
 export function step(s: State, world: World, hooks: Hooks = {}) {

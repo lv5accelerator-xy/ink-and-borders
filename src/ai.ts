@@ -1,6 +1,6 @@
 // 电脑对手：每 10 帧决定进攻，每月决定建造、外交、宣战与议和。
 import {
-  type State, type War, type Building, COST, alliesOf, allied, allianceAcceptance, applyPeace, atWar, build,
+  type State, type War, type Building, COST, TECH_IDS, TECH_MAX, techCost, techLevel, upgradeTech, alliesOf, allied, allianceAcceptance, applyPeace, atWar, build,
   buildCost, canAttack, declareWar, defenseOf, enemiesOf, fabricateClaim, hasClaim, claimPending, launchAttack,
   makeAlliance, neighbors, ownedDev, peaceAcceptable, peaceCost, provinceCost, rand, sideOf, troopCap,
   truceUntil, warScore, warsOf, monthlyIncome, recruit, reinforce, recallGuard, incomingAttacks,
@@ -105,6 +105,11 @@ function economy(s: State, world: World, id: string) {
   }));
   border.sort((a, b) => b[0].dev - a[0].dev);
   if (tryBuild('fort', border.find(([p]) => !p.fort))) return;
+  // 太平时有余财，升级国力（先补最低的一项）
+  if (!enemies.size && rand(s) < 0.3) {
+    const t = TECH_IDS.slice().sort((x, y) => techLevel(s, id, x) - techLevel(s, id, y))[0];
+    if (techLevel(s, id, t) < TECH_MAX && n.gold - techCost(s, id, t) >= 150) { upgradeTech(s, id, t); return; }
+  }
   // 战时有余财则募兵
   if (enemies.size && n.gold > 220 && n.troops < troopCap(s, world, id) * 0.8) recruit(s, world, id);
 }

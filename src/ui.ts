@@ -2,9 +2,9 @@
 import { BATTLES, NATIONS, PLAYABLE, END_YEAR, SCENARIOS, battleYear, scenarioById, setScenario, spanLabel, yearLabel } from './scenario';
 import {
   COST, RECRUIT_COST, graceLeft, remainingRivals, continueConquest, CLAIM_MONTHS, totalMonths, WIN_SHARE,
-  type Building, type Difficulty, type PlayerEvent, type State,
+  type Building, type Difficulty, type PlayerEvent, type State, type War,
   allianceAcceptance, allied, alliesOf, applyPeace, atWar, breakAlliance, build, buildCost, canAttack,
-  battleState, claimPending, dateLabel, declareWar, defenseOf, fabricateClaim, hasClaim, joinWar, launchAttack, makeAlliance,
+  battleState, claimPending, dateLabel, declareWar, inviteAlly, TECH, TECH_IDS, TECH_MAX, techCost, techLevel, upgradeTech, type TechId, defenseOf, fabricateClaim, hasClaim, joinWar, launchAttack, makeAlliance,
   monthlyIncome, nameOf, overextension, peaceAcceptable, peaceCost, provinceCost, realmShare, recruit, refuseCall,
   retreat, sendGift, sideOf, troopCap, troopRegen, momentumOf, traitOf, MOMENTUM_STEP, TICKS_PER_MONTH, truceUntil, warScore, warsOf, reinforce, recallGuard, incomingAttacks, rivalsOf, guardCap, guardTotal,
 } from './sim';
@@ -235,6 +235,12 @@ export class UI {
       </div>
     </div>`;
 
+    const tech = `<div class="card tech"><h3 title="花金钱升级本国国力，每项最多 ${TECH_MAX} 级，越往上越贵。">国力</h3>${TECH_IDS.map((t) => {
+      const lv = techLevel(s, s.player, t), full = lv >= TECH_MAX, cost = techCost(s, s.player, t);
+      return `<div class="row"><b>${TECH[t].name}</b><small class="lv">${lv}/${TECH_MAX}</small><small class="muted">${TECH[t].what} +${Math.round(TECH[t].step * lv * 100)}%</small>
+        <button class="btn tiny" data-a="tech" data-id="${t}" ${full || me.gold < cost ? 'disabled' : ''} title="${full ? '已满级' : `升到 ${lv + 1} 级：${TECH[t].what} +${Math.round(TECH[t].step * (lv + 1) * 100)}%`}">${full ? '满级' : `升级 · ${cost} 金`}</button></div>`;
+    }).join('')}</div>`;
+
     const myAttacks = s.attacks.filter((a) => a.by === s.player);
     const attacks = myAttacks.length ? `<div class="card"><h3>进军中</h3>${myAttacks.map((a) => `<div class="row">
       <button class="link" data-a="goto" data-id="${a.target}">${esc(w.provs[a.target].name)}</button><span class="mono" id="atk-${a.id}"></span>
@@ -248,6 +254,7 @@ export class UI {
       const lead = war[side][0] === s.player;
       return `<div class="war"><div class="row"><b>${esc(war.name)}</b><span class="score ${score > 0 ? 'up' : score < 0 ? 'down' : ''}">${score > 0 ? '+' : ''}${score}</span></div>
         <div class="sides">${war[side].map((id) => chip(s.nations[id].color) + nm(s, id)).join(' ')} <span class="vs">对</span> ${war[other].map((id) => chip(s.nations[id].color) + nm(s, id)).join(' ')}</div>
+        ${this.inviteRow(s, war)}
         ${lead ? `<button class="btn tiny" data-a="peace" data-id="${war.id}">议和</button>` : `<small class="muted">由${nameOf(s, war[side][0])}主持议和</small>`}</div>`;
     }).join('')}</div>` : '';
 
@@ -261,7 +268,7 @@ export class UI {
 
     this.hud.innerHTML = `${top}
       ${this.leftOpen
-        ? `<aside class="left"><button class="fold" data-a="fold-left" title="收起左栏">◀ 收起</button>${threatHtml}${army}${attacks}${warsHtml}<div class="card log"><h3>纪事</h3><ul>${recent}</ul></div></aside>`
+        ? `<aside class="left"><button class="fold" data-a="fold-left" title="收起左栏">◀ 收起</button>${threatHtml}${army}${attacks}${warsHtml}${tech}<div class="card log"><h3>纪事</h3><ul>${recent}</ul></div></aside>`
         : `<button class="tab left ${threats.length ? 'alarm' : ''}" data-a="fold-left" title="展开左栏">${threats.length ? `告急 ${threats.length}` : '军务'} ▶</button>`}
       ${this.host.selected >= 0 && this.panelOpen ? `<aside class="right">${this.provPanel(s, this.host.selected)}</aside>` : ''}
       ${this.host.selected >= 0 && !this.panelOpen ? `<button class="tab right" data-a="fold-right" title="展开城邑面板">◀ ${esc(w.provs[this.host.selected].name)}</button>` : ''}
@@ -321,6 +328,16 @@ export class UI {
     // 外交
     if (owner && owner.id !== s.player && owner.alive) parts.push(this.diploBlock(s, owner.id, p));
     return parts.join('');
+  }
+
+  /** 战事栏里的“请盟友参战”。盟友不会自行加入你的战争。 */
+  private inviteRow(s: State, war: War) {
+    const mine = alliesOf(s, s.player).filter((a) => !war.att.includes(a) && !war.def.includes(a));
+    if (!mine.length) return '';
+    const asked = war.invited ?? [];
+    return `<div class="invite">${mine.map((a) => asked.includes(a)
+      ? `<small class="muted">${esc(s.nations[a].name)}已婉拒</small>`
+      : `<button class="btn tiny" data-a="invite" data-id="${war.id}:${a}" title="盟友不会自行参战，要你来请">请${esc(s.nations[a].name)}参战</button>`).join(' ')}</div>`;
   }
 
   private diploBlock(s: State, id: string, p: number) {
@@ -432,7 +449,7 @@ export class UI {
         body = `<h2>${head}提议罢兵</h2><p>${esc(war!.name)}久战不决，对方提议白和，各守疆界。</p>`;
         actions = `<button class="btn" data-a="ev-no">拒绝</button><button class="btn primary" data-a="ev-yes">罢兵</button>`; break;
       case 'allianceOffer':
-        body = `<h2>${head}请求结盟</h2><p>结盟后，一方遇敌，另一方会被请求出兵。拒绝援助会断盟并伤好感。</p>`;
+        body = `<h2>${head}请求结盟</h2><p>结盟后，对方遇敌时会请你出兵，拒绝会断盟并伤好感。你开战或被攻打时，盟友不会自行参战，要你在战事栏邀请。</p>`;
         actions = `<button class="btn" data-a="ev-no">婉拒</button><button class="btn primary" data-a="ev-yes">结盟</button>`; break;
       case 'callToArms': {
         const enemy = e.side === 'att' ? war!.def[0] : war!.att[0];
@@ -567,6 +584,14 @@ export class UI {
       case 'unally': breakAlliance(s, me, id); this.sig = ''; break;
       case 'gift': this.toast(sendGift(s, me, id) ? `${nameOf(s, id)}对你的好感上升。` : '金钱不足。', 'ok'); this.sig = ''; break;
       case 'peace': this.peaceWar = Number(id); this.host.setSpeed(0); this.renderPeace(s); break;
+      case 'tech': { const r = upgradeTech(s, me, id as TechId); if (!r.ok) this.toast(r.why!, 'bad'); this.sig = ''; break; }
+      case 'invite': {
+        const [wid, ally] = String(id).split(':');
+        const war = s.wars.find((x) => x.id === Number(wid));
+        if (war) { const r = inviteAlly(s, war, ally); this.toast(r.why, r.ok ? 'ok' : 'bad'); }
+        this.sig = '';
+        break;
+      }
       case 'peace-cancel': this.peaceWar = null; this.closeModal(); break;
       case 'peace-send': this.sendPeace(s); this.sig = ''; break;
       case 'ev-yes': this.resolveEvent(s, true); break;
@@ -591,6 +616,7 @@ export class UI {
       ally && '对方是你的盟国：背盟稳定 -20，天下诸侯好感大降。',
       truce && '停战期内毁约：稳定 -15，诸侯好感下降。',
       helpers.length && `对方盟友${helpers.map((x) => s.nations[x].name).join('、')}可能参战。`,
+      alliesOf(s, me).filter((x) => x !== id).length && '你的盟友不会自行参战，开战后可在战事栏邀请。',
     ].filter(Boolean);
     this.modal.className = 'show';
     this.modal.innerHTML = `<div class="dialog"><h2>向${nameOf(s, id)}宣战？</h2>
