@@ -321,3 +321,19 @@ describe('attacks pushed back by reinforcements', () => {
     expect(ai.s.attacks.includes(ai.a)).toBe(false);
   });
 });
+
+describe('human and computer are balanced separately', () => {
+  test('a nation the scenario weakens for the computer is not weakened for the player', () => {
+    setScenario('sanguo');
+    try {
+      const w = buildWorld();
+      const asWei = newGame(w, 'wei', 'normal', 1), asWu = newGame(w, 'wu', 'normal', 1);
+      expect(asWei.nations.wei.strength).toBe(1);
+      expect(asWu.nations.wei.strength).toBeLessThan(1);
+      // 同一国，玩家执掌时兵力上限更高（常难度另有一成加成）
+      expect(troopCap(asWei, w, 'wei')).toBeGreaterThan(troopCap(asWu, w, 'wei') * 1.8);
+    } finally {
+      setScenario('warring');
+    }
+  });
+});

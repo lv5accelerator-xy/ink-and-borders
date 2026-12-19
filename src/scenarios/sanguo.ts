@@ -20,9 +20,9 @@ export const SANGUO: ScenarioDef = {
     { id: 'yi', name: '益', full: '刘璋', color: '#d4a12f', capital: 'chengdu', ai: 'cau', minor: false,
       blurb: '坐拥天府之国，沃野千里。暗弱守成，北有张鲁虎视。' },
     { id: 'liang', name: '凉', full: '马超韩遂', color: '#8a5fbf', capital: 'jincheng', ai: 'opp', minor: false,
-      strength: 1.1, blurb: '西凉铁骑骁勇善战，雄踞陇右。名义上归附朝廷，实则割据一方。' },
+      strength: 1.25, blurb: '西凉铁骑骁勇善战，雄踞陇右。名义上归附朝廷，实则割据一方。' },
     { id: 'zhang', name: '张', full: '张鲁', color: '#b6895c', capital: 'nanzheng', ai: 'cau', minor: true, blurb: '' },
-    { id: 'jingnan', name: '荆', full: '荆南四郡', color: '#79b9a2', capital: 'changsha', ai: 'cau', minor: true, blurb: '' },
+    { id: 'jingnan', name: '荆', full: '荆南四郡', color: '#79b9a2', capital: 'changsha', ai: 'cau', minor: true, blurb: '', strength: 0.7 },
     { id: 'jiao', name: '交', full: '士燮', color: '#5e8c5a', capital: 'guangxin', ai: 'cau', minor: true, blurb: '' },
     { id: 'liao', name: '辽', full: '公孙康', color: '#6f7f8f', capital: 'xiangping', ai: 'cau', minor: true, blurb: '' },
   ],
@@ -39,8 +39,8 @@ export const SANGUO: ScenarioDef = {
     },
     shu: {
       name: '仁德',
-      lines: ['攻城快两成', '扩张恶名少一半', '新地一年化为本土'],
-      attack: 1.2, infamy: 0.5, coreMonths: 12, allyWill: 0, defense: 1,
+      lines: ['攻城快三成', '扩张恶名少一半', '新地一年化为本土'],
+      attack: 1.3, infamy: 0.5, coreMonths: 12, allyWill: 0, defense: 1,
     },
     liang: {
       name: '西凉铁骑',
@@ -101,9 +101,9 @@ export const SANGUO: ScenarioDef = {
     ['poyang', '鄱阳', 116.8, 29.05, 'wu', 2],
     ['luling', '庐陵', 114.98, 27.1, 'wu', 2],
     // 刘备
-    ['xiakou', '夏口', 114.3, 30.57, 'shu', 5],
-    ['xiling', '西陵', 115.1, 30.5, 'shu', 3],
-    ['chibi', '赤壁', 113.85, 29.85, 'shu', 2],
+    ['xiakou', '夏口', 114.3, 30.57, 'shu', 6],
+    ['xiling', '西陵', 115.1, 30.5, 'shu', 4],
+    ['chibi', '赤壁', 113.85, 29.85, 'shu', 3],
     // 荆南四郡
     ['changsha', '长沙', 112.98, 28.2, 'jingnan', 5],
     ['wuling', '武陵', 111.7, 29.0, 'jingnan', 3],
@@ -178,6 +178,7 @@ export const SANGUO: ScenarioDef = {
     ['wei', 'jingnan', 10], ['shu', 'jingnan', -10], ['wei', 'liao', 0], ['shu', 'yi', 10], ['wu', 'jiao', 10],
   ],
   infamy: { wei: 30 },
-  wars: [{ att: ['wei'], def: ['wu', 'shu'], name: '赤壁之战' }],
+  // 赤壁之战开局已相持多时：僵持下去半年左右便会议和，如同曹操北还
+  wars: [{ att: ['wei'], def: ['wu', 'shu'], name: '赤壁之战', start: -18 }],
   alliances: [['wu', 'shu']],
 };

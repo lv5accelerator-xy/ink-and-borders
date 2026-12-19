@@ -25,9 +25,9 @@ export const CHUHAN: ScenarioDef = {
       blurb: '魏豹徙封河东，都平阳，西隔大河与关中相望，是楚汉必争的侧翼。' },
     { id: 'jiujiang', name: '九', full: '九江国', color: '#3e9a8a', capital: 'liu', ai: 'opp', minor: false,
       blurb: '英布骁勇，为项羽前锋起家，受封九江，都六。与西楚貌合神离。' },
-    { id: 'yong', name: '雍', full: '雍国', color: '#7a6a50', capital: 'feiqiu', ai: 'cau', minor: true, blurb: '' },
-    { id: 'sai', name: '塞', full: '塞国', color: '#a08a66', capital: 'yueyang', ai: 'cau', minor: true, blurb: '' },
-    { id: 'di', name: '翟', full: '翟国', color: '#6f7f8f', capital: 'gaonu', ai: 'cau', minor: true, blurb: '' },
+    { id: 'yong', name: '雍', full: '雍国', color: '#7a6a50', capital: 'feiqiu', ai: 'cau', minor: true, blurb: '', strength: 0.7 },
+    { id: 'sai', name: '塞', full: '塞国', color: '#a08a66', capital: 'yueyang', ai: 'cau', minor: true, blurb: '', strength: 0.7 },
+    { id: 'di', name: '翟', full: '翟国', color: '#6f7f8f', capital: 'gaonu', ai: 'cau', minor: true, blurb: '', strength: 0.7 },
     { id: 'yin', name: '殷', full: '殷国', color: '#b6895c', capital: 'zhaoge', ai: 'cau', minor: true, blurb: '' },
     { id: 'henan', name: '河', full: '河南国', color: '#e9d7a2', capital: 'luoyang', ai: 'cau', minor: true, blurb: '' },
     { id: 'hann', name: '韩', full: '韩国', color: '#d76a9c', capital: 'yangdi', ai: 'cau', minor: true, blurb: '' },
@@ -38,8 +38,8 @@ export const CHUHAN: ScenarioDef = {
   traits: {
     han: {
       name: '约法三章',
-      lines: ['扩张恶名少四成', '新地一年化为本土', '攻城快一成', '敌国盟友更不敢来援'],
-      attack: 1.1, infamy: 0.6, coreMonths: 12, allyWill: -15, defense: 1,
+      lines: ['攻城快两成半', '扩张恶名少四成', '新地一年化为本土', '敌国盟友更不敢来援'],
+      attack: 1.25, infamy: 0.6, coreMonths: 12, allyWill: -15, defense: 1,
     },
     chu: {
       name: '破釜沉舟',

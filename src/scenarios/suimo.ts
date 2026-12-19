@@ -18,7 +18,7 @@ export const SUIMO: ScenarioDef = {
     { id: 'wagang', name: '魏', full: '瓦岗李密', color: '#2e7d5b', capital: 'luokou', ai: 'exp', minor: false,
       strength: 1.2, blurb: '李密夺洛口仓开仓放粮，众至数十万，正围攻东都，声势冠绝群雄。' },
     { id: 'xia', name: '夏', full: '窦建德', color: '#b84a2a', capital: 'leshou', ai: 'opp', minor: false,
-      strength: 1.2, blurb: '起于河北，宽厚得众，七里井大破隋军，河北诸郡望风归附。' },
+      strength: 1.3, blurb: '起于河北，宽厚得众，七里井大破隋军，河北诸郡望风归附。' },
     { id: 'qinxue', name: '秦', full: '薛举', color: '#8f3f6b', capital: 'tianshui', ai: 'exp', minor: false,
       blurb: '据陇西称西秦霸王，兵锋直指关中，与李渊争长安。' },
     { id: 'liangxiao', name: '梁', full: '萧铣', color: '#9b6b2f', capital: 'baling', ai: 'opp', minor: false,
@@ -192,6 +192,7 @@ export const SUIMO: ScenarioDef = {
   wars: [
     { att: ['tang'], def: ['sui'], name: '晋阳起兵' },
     { att: ['wagang'], def: ['sui'], name: '瓦岗围东都' },
+    { att: ['xia'], def: ['sui'], name: '河北义军' },
   ],
   alliances: [],
 };

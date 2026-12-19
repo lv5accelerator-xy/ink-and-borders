@@ -132,8 +132,10 @@ export function newGame(world: World, player: string, difficulty: Difficulty, se
     nations[d.id] = {
       id: d.id, name: d.name, full: d.full, color: d.color, capital: world.byId.get(d.capital)!,
       ai: d.ai, minor: d.minor, alive: true, troops: 0, gold: d.minor ? 40 : 120,
-      stability: d.stability ?? 60, infamy: INITIAL_INFAMY[d.id] ?? 0, nextDemand: 0, momentum: 0, momentumUntil: 0,
-      strength: d.strength ?? 1, passive: d.passive,
+      // 剧本里的兵力系数与开局稳定度是给电脑对局调的平衡：压低的只压电脑，玩家执掌时不吃亏
+      stability: d.id === player ? Math.max(d.stability ?? 60, 50) : d.stability ?? 60,
+      infamy: INITIAL_INFAMY[d.id] ?? 0, nextDemand: 0, momentum: 0, momentumUntil: 0,
+      strength: d.id === player ? Math.max(1, d.strength ?? 1) : d.strength ?? 1, passive: d.passive,
     };
   }
   const provs: Prov[] = SEEDS.map((row) => ({
@@ -158,7 +160,7 @@ export function newGame(world: World, player: string, difficulty: Difficulty, se
     nextId: 1, mapVersion: 1, ended: null, endless: false,
   };
   for (const n of Object.values(nations)) n.troops = Math.round(troopCap(s, world, n.id) * 0.6);
-  for (const w of INITIAL_WARS) s.wars.push({ id: s.nextId++, name: w.name, att: [...w.att], def: [...w.def], start: 0 });
+  for (const w of INITIAL_WARS) s.wars.push({ id: s.nextId++, name: w.name, att: [...w.att], def: [...w.def], start: w.start ?? 0 });
   const me = nations[player].full;
   log(s, `${dateLabel(0)}，${SCENARIO.opening}天下大势，由你执掌${me}${/[国室楚魏周越]$/.test(me) ? '' : '一方'}。`, 'info');
   return s;
@@ -174,8 +176,11 @@ export function econMult(s: State, id: string) {
   return 0.55 + (s.nations[id].stability / 100) * 0.6;
 }
 
+/** 玩家执掌之国的兵力与收入加成：人控与电脑分开平衡，难度越低玩家越占便宜。 */
+export const PLAYER_BONUS: Record<Difficulty, number> = { easy: 1.25, normal: 1.1, hard: 1 };
+
 export function aiBonus(s: State, id: string) {
-  if (id === s.player) return 1;
+  if (id === s.player) return PLAYER_BONUS[s.difficulty];
   return s.difficulty === 'easy' ? 0.85 : s.difficulty === 'hard' ? 1.25 : 1;
 }
 

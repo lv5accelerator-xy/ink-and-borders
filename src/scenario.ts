@@ -52,7 +52,7 @@ export interface ScenarioDef {
   battles: Record<string, string>;
   opinions: [string, string, number][];
   infamy: Record<string, number>;
-  wars: { att: string[]; def: string[]; name: string }[];
+  wars: { att: string[]; def: string[]; name: string; start?: number }[]; // start：开战月份，负数表示开局前已打了几个月
   alliances: [string, string][];
 }
 

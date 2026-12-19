@@ -100,7 +100,7 @@ export class UI {
         <span class="seal" style="background:${d.color}">${d.name}</span>
         <span class="state-text"><b>${d.full}</b><small>${esc(d.blurb)}</small>${traitOf(null, id).name ? `<small class="trait">国策「${esc(traitOf(null, id).name)}」：${traitOf(null, id).lines.map(esc).join('，')}</small>` : ''}</span></button>`;
     }).join('');
-    const diffs: [Difficulty, string, string][] = [['easy', '易', '电脑兵力回复较慢'], ['normal', '常', '公平对局'], ['hard', '难', '电脑兵力与收入加成']];
+    const diffs: [Difficulty, string, string][] = [['easy', '易', '你兵力收入多两成半，电脑偏弱'], ['normal', '常', '你兵力收入多一成'], ['hard', '难', '电脑兵力与收入加成']];
     this.modal.innerHTML = `<div class="menu">
       <header><h1>山河争色</h1><p class="sub">${esc(sc.era)} · ${esc(sc.name)} · ${spanLabel(sc)}</p></header>
       ${save && saveSc ? `<button class="btn primary wide" data-a="continue">继续上局（${esc(saveSc.name)} · ${esc(saveSc.nations.find((n) => n.id === save.player)?.full ?? '')}）</button>` : ''}
