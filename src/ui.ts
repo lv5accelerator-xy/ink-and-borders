@@ -6,7 +6,7 @@ import {
   allianceAcceptance, allied, alliesOf, applyPeace, atWar, breakAlliance, build, buildCost, canAttack,
   battleState, claimPending, dateLabel, declareWar, defenseOf, fabricateClaim, hasClaim, joinWar, launchAttack, makeAlliance,
   monthlyIncome, nameOf, overextension, peaceAcceptable, peaceCost, provinceCost, realmShare, recruit, refuseCall,
-  retreat, sendGift, sideOf, troopCap, troopRegen, momentumOf, traitOf, MOMENTUM_STEP, TPS, truceUntil, warScore, warsOf, reinforce, recallGuard, incomingAttacks, rivalsOf, guardCap,
+  retreat, sendGift, sideOf, troopCap, troopRegen, momentumOf, traitOf, MOMENTUM_STEP, TICKS_PER_MONTH, truceUntil, warScore, warsOf, reinforce, recallGuard, incomingAttacks, rivalsOf, guardCap, guardTotal,
 } from './sim';
 import { formatTroops } from './render';
 import type { World } from './world';
@@ -22,6 +22,9 @@ export interface UIHost {
   ratio: number;
   setSpeed(v: number): void;
   setRatio(v: number): void;
+  defendOn: boolean;
+  defendRatio: number;
+  setDefend(on: boolean, ratio: number): void;
   select(p: number): void;
   newGame(player: string, diff: Difficulty, scenario: string): void;
   continueGame(): void;
@@ -70,6 +73,7 @@ export class UI {
     this.hud.addEventListener('input', (e) => {
       const t = e.target as HTMLInputElement;
       if (t.id === 'ratio') { this.host.setRatio(Number(t.value) / 100); this.live(); }
+      if (t.id === 'defr') { this.host.setDefend(this.host.defendOn, Number(t.value) / 100); this.live(); }
     });
   }
 
@@ -122,15 +126,16 @@ export class UI {
       <li><b>开疆：</b>点选与你接壤的城邑，按「进攻」或在地图上<b>右键</b>（手机点「进攻」）出兵。滑杆决定每次投入多少兵力。无主的蛮荒之地随时可以开拓。</li>
       <li><b>防守：</b>敌军攻打你的城邑时，左栏会出现「告急」。点「增援」或<b>右键自己的城邑</b>，按出兵比例派兵驻守；驻军守城比分散在全国更顶用，兵力远胜来敌时还能把攻势压回去。驻军不占兵力上限，每城最多驻全国上限的四成（有关隘多五成），全国驻军合计不超过兵力上限。驻军可随时撤回。开局头几个月（简单 18 月、普通 9 月）敌军攻打你的城邑推进较慢，可趁机布防。</li>
       <li><b>破城有赏：</b>攻破敌国城邑（蛮荒不算）会缴获钱粮、收编降卒；两个月内接连破城叫「势如破竹」，每层攻城快 15%，最多三层，顶栏会显示。兵力优势越大，城邑下得越快。</li>
-      <li><b>进攻受挫：</b>兵力远逊守军、毫无进展的攻势约 6 秒后自行撤回，保留六成兵力，不会白白耗光。</li>
+      <li><b>自动守土：</b>出兵比例下面可以开「自动守土」并设守土上限（占总兵力的比例）。城邑被攻打时自动派兵驻守，推进最快的先救；敌军撤走后自动收回驻军。几国同时来犯时不用一个个点增援。</li>
+      <li><b>进攻受挫：</b>兵力远逊守军、毫无进展的攻势约两个月后自行撤回，保留六成兵力，不会白白耗光。</li>
       <li><b>界面：</b>左右两栏都能收起（◀ / ▶），把地图让出来。</li>
-      <li><b>兵与钱：</b>兵力每秒自动回复，兵力旁会显示回复速度，到上限显示「已满」就不再增长。上限取决于疆域与城池，开拓、攻城、筑城都能提高；钱每月结算，可建城、关隘、市集，也可募兵。养兵越多，开支越大。</li>
+      <li><b>兵与钱：</b>兵力随时间自动回复，兵力旁会显示回复速度，到上限显示「已满」就不再增长。上限取决于疆域与城池，开拓、攻城、筑城都能提高；钱每月结算，可建城、关隘、市集，也可募兵。养兵越多，开支越大。</li>
       <li><b>宣战：</b>先对邻国城邑「宣称」（${COST.claim} 金，${CLAIM_MONTHS} 个月），再宣战；师出无名会让国内不稳、诸侯侧目。</li>
       <li><b>和谈：</b>占领敌城会累积战争分数，用分数换割地或赔款；不必灭国。</li>
       <li><b>恶名与合纵：</b>扩张越快恶名越高，邻国会合纵来伐。新得之地 24 个月后才化为本土，吞得太快会生乱。</li>
       <li><b>剧本：</b>开局画面可选战国、楚汉、三国、隋末四个剧本，城邑、势力和经典战役各不相同。</li>
       <li><b>胜利：</b>据有天下六成之地，或尽灭其余群雄。到${yearLabel(END_YEAR)}年仍未一统，则以疆域论高下。获胜后可以选「继续征战」，不再计年限，一直打到灭尽所有国家（连同小国）为止。</li>
-      <li><b>快捷键：</b>空格暂停，1–4 调速度，滚轮缩放，拖动平移。</li>
+      <li><b>快捷键：</b>空格暂停，1–5 调速度，滚轮缩放，拖动平移。</li>
     </ul>`;
   }
 
@@ -167,8 +172,8 @@ export class UI {
     const cap = troopCap(s, this.host.world, s.player);
     const set = (id: string, v: string) => { const el = document.getElementById(id); if (el && el.textContent !== v) el.textContent = v; };
     set('v-troops', `${formatTroops(me.troops)} / ${formatTroops(cap)}`);
-    const rg = troopRegen(s, this.host.world, s.player) * TPS;
-    set('v-regen', rg > 0 ? `+${formatTroops(Math.max(1, rg))}/秒` : '已满');
+    const rg = troopRegen(s, this.host.world, s.player) * TICKS_PER_MONTH;
+    set('v-regen', rg > 0 ? `+${formatTroops(Math.max(1, rg))}/月` : '已满');
     document.getElementById('v-regen')?.classList.toggle('full', rg <= 0);
     const bar = document.getElementById('troop-bar');
     if (bar) bar.style.width = `${Math.min(100, (me.troops / Math.max(1, cap)) * 100)}%`;
@@ -177,6 +182,8 @@ export class UI {
     set('v-send2', formatTroops(send));
     set('v-send3', formatTroops(send));
     set('v-ratio', `${Math.round(this.host.ratio * 100)}%`);
+    set('v-defr', `${Math.round(this.host.defendRatio * 100)}%`);
+    set('v-guards', formatTroops(guardTotal(s, s.player)));
     for (const a of s.attacks) if (a.by === s.player) {
       const rv = rivalsOf(s, a);
       set(`atk-${a.id}`, `${formatTroops(a.troops)} · ${Math.floor(a.progress * 100)}%${rv.length ? ` · 与${rv.map((o) => s.nations[o.by].name).join('、')}交锋` : (a.stall ?? 0) > 15 ? ' · 受挫，将撤回' : a.troops < defenseOf(s, this.host.world, a.target) * 0.5 ? ' · 敌军势大，正被压回' : ''}`);
@@ -191,10 +198,10 @@ export class UI {
     const me = s.nations[s.player];
     const income = monthlyIncome(s, s.player);
     const share = realmShare(s, w, s.player);
-    const speeds = ['⏸', '1×', '2×', '3×', '4×'];
+    const speeds = ['⏸', '1×', '2×', '3×', '4×', '5×'];
     const top = `<div class="topbar">
       <div class="me">${chip(me.color)}<b>${me.full}</b></div>
-      <div class="stat troops" title="兵力 / 上限。兵力每秒自动回复，半满时最快，越接近上限越慢，满了就停。开拓疆土、攻占城邑、筑城都能提高上限。派去驻守的兵不占这个上限。"><span>兵</span><b id="v-troops"></b><small id="v-regen" class="up"></small><i class="bar"><i id="troop-bar"></i></i></div>
+      <div class="stat troops" title="兵力 / 上限。兵力随时间自动回复，旁边是每月回复量，半满时最快，越接近上限越慢，满了就停。开拓疆土、攻占城邑、筑城都能提高上限。派去驻守的兵不占这个上限。"><span>兵</span><b id="v-troops"></b><small id="v-regen" class="up"></small><i class="bar"><i id="troop-bar"></i></i></div>
       <div class="stat" title="国库与每月收支（含养兵开支）"><span>金</span><b>${fmt(me.gold)}</b><small class="${income >= 0 ? 'up' : 'down'}">${income >= 0 ? '+' : ''}${income.toFixed(1)}/月</small></div>
       ${momentumOf(s, s.player) ? `<div class="stat good" title="两个月内接连攻破敌城：攻城推进加快。${Math.max(0, me.momentumUntil - s.month)} 个月内不再破城就会散去。"><span>势如破竹</span><b>+${Math.round(momentumOf(s, s.player) * MOMENTUM_STEP * 100)}%</b></div>` : ''}
       ${traitOf(s, s.player).name ? `<div class="stat" title="国策「${esc(traitOf(s, s.player).name)}」：${traitOf(s, s.player).lines.map(esc).join('，')}"><span>国策</span><b>${esc(traitOf(s, s.player).name)}</b></div>` : ''}
@@ -212,6 +219,12 @@ export class UI {
       <label>出兵比例 <b id="v-ratio"></b> · 每次出兵 <b id="v-send"></b></label>
       <input id="ratio" type="range" min="5" max="100" step="5" value="${Math.round(this.host.ratio * 100)}" />
       <button class="btn" data-a="recruit" ${me.gold < RECRUIT_COST ? 'disabled' : ''} title="花 ${RECRUIT_COST} 金立即补充兵力">募兵 · ${RECRUIT_COST} 金</button>
+      <div class="autodef ${this.host.defendOn ? 'on' : ''}">
+        <label title="开启后，城邑被攻打时自动派兵驻守，推进最快的先救；敌军撤走后自动收回驻军。全国驻军合计不超过总兵力（机动兵力加驻军）的这个比例。">
+          <button class="btn tiny ${this.host.defendOn ? 'primary' : ''}" data-a="auto-def">自动守土 · ${this.host.defendOn ? '开' : '关'}</button>
+          守土上限 <b id="v-defr"></b> · 现驻 <b id="v-guards"></b></label>
+        <input id="defr" type="range" min="10" max="90" step="5" value="${Math.round(this.host.defendRatio * 100)}" ${this.host.defendOn ? '' : 'disabled'} />
+      </div>
     </div>`;
 
     const myAttacks = s.attacks.filter((a) => a.by === s.player);
@@ -509,6 +522,7 @@ export class UI {
       case 'close-modal': this.closeModal(); break;
       case 'close': this.host.select(-1); break;
       case 'goto': this.host.focusProv(Number(id)); this.host.select(Number(id)); break;
+      case 'auto-def': this.host.setDefend(!this.host.defendOn, this.host.defendRatio); this.toast(this.host.defendOn ? '自动守土已开：城邑被攻时自动派兵，敌退收兵。' : '自动守土已关。'); this.sig = ''; break;
       case 'recruit': { const r = recruit(s, w, me); this.toast(r.ok ? `募得 ${formatTroops(r.added!)} 兵。` : r.why!, r.ok ? 'ok' : 'bad'); break; }
       case 'attack': this.attack(Number(id)); break;
       case 'retreat': retreat(s, Number(id)); s.mapVersion++; break;

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { buildWorld } from '../src/world';
-import { newGame, step, applyPeace, joinWar, refuseCall, TICKS_PER_MONTH, realmShare, reinforce, recallGuard, launchAttack, rivalsOf, guardCap, troopCap, troopRegen, graceMult, STALL_TICKS, CREEP_TICKS, defenseOf, traitOf, attackMult, lootOf, momentumOf, continueConquest, remainingRivals, type State } from '../src/sim';
+import { newGame, step, applyPeace, joinWar, refuseCall, TICKS_PER_MONTH, realmShare, reinforce, recallGuard, launchAttack, rivalsOf, guardCap, troopCap, troopRegen, graceMult, STALL_TICKS, CREEP_TICKS, defenseOf, guardTotal, traitOf, attackMult, lootOf, momentumOf, continueConquest, remainingRivals, type State } from '../src/sim';
 import { runAI } from '../src/ai';
 import { SCENARIOS, setScenario, battleYear } from '../src/scenario';
 import { battleState } from '../src/sim';
@@ -335,5 +335,37 @@ describe('human and computer are balanced separately', () => {
     } finally {
       setScenario('warring');
     }
+  });
+});
+
+describe('auto defence', () => {
+  /** 赵国同时被秦从几处攻打 */
+  function invaded(ratio: number) {
+    const s = newGame(world, 'zhao', 'hard', 5);
+    s.defendRatio = ratio;
+    s.nations.qin.troops = 60000;
+    s.nations.zhao.troops = troopCap(s, world, 'zhao');
+    const fronts = s.provs.map((_, i) => i).filter((i) => s.provs[i].controller === 'zhao' && world.provs[i].neighbors.some((n) => s.provs[n].controller === 'qin')).slice(0, 3);
+    const attacks = fronts.map((p) => launchAttack(s, world, 'qin', p, 1500)!);
+    return { s, fronts, attacks };
+  }
+
+  test('threatened towns get garrisons within the cap, and the attacks stall', () => {
+    const { s, fronts, attacks } = invaded(0.5);
+    for (let t = 0; t < 10; t++) { step(s, world); s.events.length = 0; }
+    for (const p of fronts) expect(s.provs[p].guard, world.provs[p].name).toBeGreaterThan(0);
+    const total = s.nations.zhao.troops + guardTotal(s, 'zhao');
+    expect(guardTotal(s, 'zhao')).toBeLessThanOrEqual(total * 0.5 + 1);
+    for (let t = 0; t < 400; t++) { step(s, world); s.events.length = 0; }
+    for (const p of fronts) expect(s.provs[p].controller).toBe('zhao');
+    // 秦军受挫撤走后，驻军收回
+    expect(attacks.every((a) => !s.attacks.includes(a))).toBe(true);
+    expect(guardTotal(s, 'zhao')).toBe(0);
+  });
+
+  test('switched off, nothing is sent', () => {
+    const { s, fronts } = invaded(0);
+    for (let t = 0; t < 10; t++) { step(s, world); s.events.length = 0; }
+    for (const p of fronts) expect(s.provs[p].guard).toBe(0);
   });
 });

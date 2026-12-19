@@ -47,13 +47,17 @@ export function clearSave() {
   try { localStorage.removeItem(SAVE_KEY); } catch { /* 忽略 */ }
 }
 
-export interface Settings { ratio: number; }
+export interface Settings { ratio: number; defendOn: boolean; defendRatio: number; }
 export function loadSettings(): Settings {
   try {
     const v = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<Settings>;
-    return { ratio: typeof v.ratio === 'number' ? Math.min(1, Math.max(0.05, v.ratio)) : 0.3 };
+    return {
+      ratio: typeof v.ratio === 'number' ? Math.min(1, Math.max(0.05, v.ratio)) : 0.3,
+      defendOn: typeof v.defendOn === 'boolean' ? v.defendOn : true,
+      defendRatio: typeof v.defendRatio === 'number' ? Math.min(0.9, Math.max(0.1, v.defendRatio)) : 0.4,
+    };
   } catch {
-    return { ratio: 0.3 };
+    return { ratio: 0.3, defendOn: true, defendRatio: 0.4 };
   }
 }
 export function storeSettings(v: Settings) {

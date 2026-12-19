@@ -183,3 +183,7 @@ blockquote.battle.future { opacity: 0.7; }
 }
 #audio-controls button { padding: 0.25rem 0.45rem; font-size: 0.78rem; background: #f8edcf; color: #372811; border: 1px solid #876942; border-radius: 4px; }
 #audio-controls button[aria-pressed="false"] { background: #ddd5c2; }
+.autodef { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.autodef label { display: block; font-size: 12px; margin-bottom: 4px; }
+.autodef .btn.tiny { margin-right: 6px; }
+.autodef input[disabled] { opacity: 0.4; }

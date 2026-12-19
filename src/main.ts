@@ -27,7 +27,8 @@ const audioEvents = new AudioEvents();
 let state: State | null = null;
 let lastSpeed = 1;
 let lastSavedYear = -1;
-const SPEED_MULT = [0, 1, 2, 3, 5];
+// 档位 1–5：3× 相当于原来的 1×（每秒 TPS 刻），1× 为其三分之一
+const SPEED_MULT = [0, 1 / 3, 2 / 3, 1, 4 / 3, 5 / 3];
 
 const host: UIHost = {
   world,
@@ -39,11 +40,20 @@ const host: UIHost = {
     if (v > 0) lastSpeed = v;
     host.speed = v;
   },
-  setRatio(v) { host.ratio = v; storeSettings({ ratio: v }); },
+  setRatio(v) { host.ratio = v; settings.ratio = v; storeSettings(settings); },
+  defendOn: settings.defendOn,
+  defendRatio: settings.defendRatio,
+  setDefend(on, ratio) {
+    host.defendOn = on; host.defendRatio = ratio;
+    settings.defendOn = on; settings.defendRatio = ratio;
+    storeSettings(settings);
+    if (state) state.defendRatio = on ? ratio : 0;
+  },
   select(p) { host.selected = p; },
   newGame(player: string, diff: Difficulty, scenario: string) {
     useWorld(scenario);
     state = createGame(world, player, diff);
+    state.defendRatio = host.defendOn ? host.defendRatio : 0;
     host.selected = state.nations[player].capital;
     lastSavedYear = 0;
     saveGame(state);
@@ -53,6 +63,7 @@ const host: UIHost = {
     state = loadGame();
     if (!state) { ui.toast('存档读取失败。', 'bad'); clearSave(); ui.showMenu(); return; }
     useWorld(state.scenario);
+    state.defendRatio = host.defendOn ? host.defendRatio : 0;
     host.selected = state.nations[state.player].capital;
     lastSavedYear = Math.floor(state.month / 12);
     start();
@@ -210,7 +221,7 @@ canvas.addEventListener('wheel', (e) => {
 window.addEventListener('keydown', (e) => {
   if (!state || !ui.inGame || (e.target as HTMLElement).tagName === 'INPUT') return;
   if (e.code === 'Space') { e.preventDefault(); host.setSpeed(host.speed ? 0 : lastSpeed); }
-  else if (/^Digit[0-4]$/.test(e.code)) host.setSpeed(Number(e.code.slice(5)));
+  else if (/^Digit[0-5]$/.test(e.code)) host.setSpeed(Number(e.code.slice(5)));
   else if (e.code === 'Escape') host.select(-1);
 });
 

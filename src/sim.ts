@@ -75,6 +75,7 @@ export interface State {
   nextId: number;
   mapVersion: number;
   ended: null | { win: boolean; text: string };
+  defendRatio?: number; // 自动守土：守土兵力上限占总兵力的比例，0 或缺省为关闭
   endless: boolean; // 一统之后选择继续征战：不再看疆域与年限，灭尽诸国才终局
 }
 
@@ -392,6 +393,46 @@ export function reinforce(s: State, world: World, by: string, p: number, troops:
   n.troops -= troops;
   pr.guard += troops;
   return { ok: true, sent: troops };
+}
+
+/** 自动守土每隔几刻检查一次。 */
+export const AUTO_DEFEND_TICKS = 5;
+/** 自动守土把攻守比压到这个值以下：攻方推不动，过一会儿便会受挫撤回。 */
+export const AUTO_DEFEND_TARGET = 0.45;
+
+/**
+ * 自动守土（只管玩家）：敌军撤走的城邑收回驻军；正受攻打的城邑按需派兵，
+ * 推进最快的先救，全国驻军合计不超过总兵力（机动兵力 + 驻军）的设定比例。
+ */
+export function autoDefend(s: State, world: World) {
+  const id = s.player;
+  const n = s.nations[id];
+  const ratio = s.defendRatio ?? 0;
+  if (!n?.alive || ratio <= 0) return;
+  for (let p = 0; p < s.provs.length; p++) {
+    if (s.provs[p].controller === id && s.provs[p].guard > 0 && !incomingAttacks(s, p).length) recallGuard(s, id, p);
+  }
+  const threats = s.attacks.filter((a) => a.by !== id && s.provs[a.target].controller === id).sort((a, b) => b.progress - a.progress);
+  if (!threats.length) return;
+  let budget = (n.troops + guardTotal(s, id)) * ratio - guardTotal(s, id);
+  const done = new Set<number>();
+  for (const a of threats) {
+    if (budget < 50 || n.troops < 50) break;
+    if (done.has(a.target)) continue;
+    done.add(a.target);
+    const enemy = incomingAttacks(s, a.target).reduce((t, x) => t + x.troops, 0);
+    const def = defenseOf(s, world, a.target);
+    const want = enemy / AUTO_DEFEND_TARGET;
+    if (def >= want) continue;
+    // 每一个驻兵能添多少守备（地形、关隘、都城都算在内）
+    const pr = s.provs[a.target];
+    pr.guard += 1000;
+    const per = (defenseOf(s, world, a.target) - def) / 1000;
+    pr.guard -= 1000;
+    const need = Math.ceil((want - def) / Math.max(0.1, per));
+    const r = reinforce(s, world, id, a.target, Math.min(need, budget));
+    if (r.ok) budget -= r.sent!;
+  }
 }
 
 /** 撤回某城守军；正受攻打时撤出会有折损。 */
@@ -1026,6 +1067,7 @@ export function step(s: State, world: World, hooks: Hooks = {}) {
     }
   }
   stepAttacks(s, world);
+  if (s.tick % AUTO_DEFEND_TICKS === 0) autoDefend(s, world);
   hooks.ai?.(s, world, 'tick');
   if (s.tick % TICKS_PER_MONTH === 0) {
     monthly(s, world);
