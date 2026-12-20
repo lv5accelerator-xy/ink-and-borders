@@ -4,13 +4,14 @@ import {
   COST, RECRUIT_COST, graceLeft, remainingRivals, continueConquest, CLAIM_MONTHS, totalMonths, WIN_SHARE,
   type Building, type Difficulty, type PlayerEvent, type State, type War,
   allianceAcceptance, allied, alliesOf, applyPeace, atWar, breakAlliance, build, buildCost, canAttack,
-  battleState, cessionPlan, wouldSplit, claimPending, dateLabel, declareWar, inviteAlly, cedeProv, goalProgress, coalitionThreat, returnCity, COALITION_FORM, COALITION_STRIKE, COALITION_BREAK, INFAMY_DECAY, TECH, TECH_IDS, TECH_MAX, techCost, techLevel, upgradeTech, type TechId, defenseOf, fabricateClaim, hasClaim, joinWar, launchAttack, makeAlliance,
+  battleState, currentYear, cessionPlan, wouldSplit, claimPending, dateLabel, declareWar, inviteAlly, cedeProv, goalProgress, coalitionThreat, returnCity, COALITION_FORM, COALITION_STRIKE, COALITION_BREAK, INFAMY_DECAY, TECH, TECH_IDS, TECH_MAX, techCost, techLevel, upgradeTech, type TechId, defenseOf, fabricateClaim, hasClaim, joinWar, launchAttack, makeAlliance,
   monthlyIncome, nameOf, overextension, peaceAcceptable, peaceCost, provinceCost, realmShare, recruit, refuseCall,
   retreat, sendGift, sideOf, troopCap, troopRegen, momentumOf, traitOf, MOMENTUM_STEP, TICKS_PER_MONTH, truceUntil, warScore, warsOf, reinforce, recallGuard, incomingAttacks, rivalsOf, guardCap, guardTotal,
 } from './sim';
 import { formatTroops } from './render';
 import { GOALS, rewardText, type GoalDef } from './goals';
 import { histDef, historySeen, historyTotal, resolveHistory } from './history';
+import { histAnnals, verdict } from './annals';
 import type { World } from './world';
 
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -840,9 +841,16 @@ export class UI {
     const w = this.host.world;
     const rank = s.order.filter((id) => !s.nations[id].minor).sort((a, b) => realmShare(s, w, b) - realmShare(s, w, a));
     const canGoOn = !!s.ended!.win && remainingRivals(s).length > 0;
+    const h = histAnnals(s.scenario, s.player);
+    const endMonth = s.endless ? s.month : Math.min(s.month, totalMonths() - 1);
+    const say = verdict(h, { unified: /一统|四海归一/.test(s.ended!.text), dead: !s.nations[s.player].alive, year: currentYear({ ...s, month: endMonth }), share: realmShare(s, w, s.player) }, yearLabel);
+    const mine = (s.annals ?? []).map((a) => `<li><small>${esc(dateLabel(a.month))}</small>${esc(a.text)}</li>`).join('');
+    const theirs = (h?.rows ?? []).map(([y, t]) => `<li><small>${esc(yearLabel(y))}年</small>${esc(t)}</li>`).join('');
     this.modal.className = 'show';
     this.modal.innerHTML = `<div class="dialog end ${s.ended!.win ? 'win' : 'lose'}"><h2>${s.ended!.win ? '天下一统' : '霸业未竟'}</h2>
-      <p>${esc(s.ended!.text)}</p><p class="muted">${dateLabel(s.endless ? s.month : Math.min(s.month, totalMonths() - 1))}</p>
+      <p>${esc(s.ended!.text)}</p><p class="muted">${dateLabel(endMonth)}</p>
+      ${say ? `<p class="verdict">${esc(say)}</p>` : ''}
+      ${h ? `<div class="annals"><section><h3>本局 · ${esc(s.nations[s.player].full)}</h3><ol>${mine || '<li>无大事可记</li>'}</ol></section><section><h3>史实</h3><ol>${theirs}</ol></section></div>` : ''}
       <ol class="rank">${rank.map((id) => `<li>${chip(s.nations[id].color)}${nm(s, id, true)}<b>${s.nations[id].alive ? (realmShare(s, w, id) * 100).toFixed(1) + '%' : '已亡'}</b></li>`).join('')}</ol>
       ${canGoOn ? `<p class="muted small">还有${remainingRivals(s).map((id) => esc(s.nations[id].name)).join('、')}未灭。可以继续征战，不再计年限，灭尽诸国方告终局。</p>` : ''}
       <div class="actions"><button class="btn" data-a="end-stay">看看地图</button>${canGoOn ? '<button class="btn primary" data-a="end-continue">继续征战</button><button class="btn" data-a="quit">再来一局</button>' : '<button class="btn primary" data-a="quit">再来一局</button>'}</div></div>`;

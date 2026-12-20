@@ -1,9 +1,10 @@
+import { histAnnals, verdict } from '../src/annals';
 import { HISTORY, runHistory, resolveHistory } from '../src/history';
 import { describe, expect, test } from 'vitest';
 import { buildWorld } from '../src/world';
 import { newGame, step, applyPeace, joinWar, refuseCall, TICKS_PER_MONTH, realmShare, reinforce, recallGuard, launchAttack, rivalsOf, guardCap, troopCap, troopRegen, graceMult, STALL_TICKS, CREEP_TICKS, defenseOf, guardTotal, traitOf, attackMult, lootOf, momentumOf, continueConquest, remainingRivals, declareWar, inviteAlly, goalProgress, ultimatumTarget, cedeProv, truceUntil, returnCity, atWar, hasClaim, lendJingTerms, lendJing, sphereBlocks, cessionPlan, monthlyIncome, wouldSplit, coalitionThreat, sideOf, upgradeTech, techCost, TECH_MAX, type State } from '../src/sim';
 import { runAI } from '../src/ai';
-import { SCENARIOS, NATIONS, setScenario, battleYear } from '../src/scenario';
+import { SCENARIOS, NATIONS, setScenario, battleYear, playableOf } from '../src/scenario';
 import { battleState } from '../src/sim';
 
 const world = buildWorld();
@@ -804,5 +805,38 @@ describe('historical mode', () => {
       runHistory(s, w);
       expect(s.scripted?.lendJing).toBe(24);
     } finally { setScenario('warring'); }
+  });
+});
+
+describe('map fill and annals', () => {
+  test('southern Fujian and Taiwan are on every map, and Taiwan can be reached across the strait', () => {
+    for (const sc of ['warring', 'chuhan', 'sanguo', 'suimo']) {
+      setScenario(sc);
+      const w = buildWorld();
+      const tw = w.byId.get('yizhou')!, mn = w.byId.get('minnan')!;
+      expect(w.provs[tw].cells.length, sc).toBeGreaterThan(300);
+      expect(w.provs[mn].cells.length, sc).toBeGreaterThan(150);
+      expect(w.provs[tw].neighbors).toContain(mn);
+    }
+    setScenario('warring');
+  });
+
+  test('your wars and peace go into the annals', () => {
+    const s = newGame(world, 'zhao', 'normal', 3);
+    declareWar(s, world, 'zhao', 'yan');
+    const war = s.wars.find((x) => x.att.includes('zhao') && x.def.includes('yan'))!;
+    applyPeace(s, world, war, 'att', [], false);
+    const texts = (s.annals ?? []).map((a) => a.text);
+    expect(texts[0]).toContain('执掌赵国');
+    expect(texts.some((t) => t.startsWith('向燕国宣战'))).toBe(true);
+    expect(texts.some((t) => t.startsWith('与燕国议和'))).toBe(true);
+  });
+
+  test('the ending compares your result with history', () => {
+    const yl = (y: number) => (y < 0 ? `前${-y}` : `${y}`);
+    expect(verdict(histAnnals('warring', 'qin'), { unified: true, dead: false, year: -235, share: 0.6 }, yl)).toContain('比史实早 14 年');
+    expect(verdict(histAnnals('warring', 'han'), { unified: false, dead: true, year: -240, share: 0 }, yl)).toContain('比史实早亡 10 年');
+    expect(verdict(histAnnals('suimo', 'wagang'), { unified: true, dead: false, year: 630, share: 0.6 }, yl)).toContain('改写');
+    for (const sc of SCENARIOS) for (const n of playableOf(sc)) expect(histAnnals(sc.id, n.id), `${sc.id}:${n.id}`).toBeTruthy();
   });
 });

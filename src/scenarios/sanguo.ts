@@ -158,6 +158,8 @@ export const SANGUO: ScenarioDef = {
     ['luoyue', '骆越', 108.0, 23.6, null, 1],
     ['shanyue', '山越', 118.4, 29.3, null, 1],
     ['minyue', '闽越', 119.3, 26.08, null, 1],
+    ['minnan', '东安', 117.6, 24.55, null, 1],
+    ['yizhou', '夷洲', 120.95, 23.75, null, 1],
   ],
   battles: {
     chibi: '赤壁之战（208年）：孙刘联军以火攻破曹军于赤壁，曹操北还，三分天下之势遂成。',

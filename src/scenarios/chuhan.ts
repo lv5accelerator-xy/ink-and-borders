@@ -159,6 +159,8 @@ export const CHUHAN: ScenarioDef = {
     ['luoyue', '骆越', 108.35, 22.9, null, 1],
     ['yangyue', '扬越', 114.93, 25.83, null, 1],
     ['minyue', '闽越', 119.3, 26.08, null, 1],
+    ['minnan', '闽南', 117.6, 24.55, null, 1],
+    ['yizhou', '夷洲', 120.95, 23.75, null, 1],
     ['dongou', '东瓯', 120.65, 28.0, null, 1],
   ],
   battles: {

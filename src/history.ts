@@ -4,7 +4,7 @@ import type { World } from './world';
 import {
   type State, allied, atWar, warBetween, sideOf, joinWar, makeAlliance, breakAlliance, addOpinion,
   hasClaim, log, provName, troopCap, cessionPlan, lendJing, lendJingTerms, refuseLendJing,
-  techLevel, transferProvs, TECH_MAX, type TechId, declareWar, truceUntil,
+  techLevel, transferProvs, TECH_MAX, type TechId, declareWar, truceUntil, annal,
 } from './sim';
 
 export interface HistData { provs: number[]; claims: number[] }
@@ -310,6 +310,7 @@ export function runHistory(s: State, w: World) {
     if (asks) { s.events.push({ id: s.nextId++, kind: 'history', key: def.key, ask: true, data: d }); continue; }
     const yes = def.aiYes ? def.aiYes(s, w, d) : true;
     if (yes) def.yes(s, w, d); else { def.no?.(s, w, d); (s.histNo ??= []).push(def.key); }
+    if (def.notify.includes(s.player) || def.who === s.player) annal(s, `史事：${def.title}${yes ? '' : '（未照史实）'}`);
     if (yes && (s.player === def.who || def.notify.includes(s.player))) s.events.push({ id: s.nextId++, kind: 'history', key: def.key, ask: false, data: d });
   }
 }
@@ -321,6 +322,7 @@ export function resolveHistory(s: State, w: World, key: string, d: HistData, yes
   const def = histDef(key);
   if (!def) return;
   if (yes) def.yes(s, w, d); else { def.no?.(s, w, d); (s.histNo ??= []).push(key); }
+  annal(s, `史事：${def.title}${yes ? '' : '（未照史实）'}`);
 }
 
 /** 本局已发生的历史事件，按时间先后。 */

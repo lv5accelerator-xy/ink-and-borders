@@ -71,6 +71,8 @@ export interface State {
   histNo?: string[]; // 历史事件里没照史实办的
   lent?: number[]; // 借荆州借出的城
   historical?: boolean; // 史实模式：电脑照史实进程扩张
+  annals?: { month: number; text: string }[]; // 本局你这一国的大事，结局时对照史实
+  annalShare?: number; // 已记入年表的疆域里程碑
   timeline?: Record<string, number>; // 史实进程各步：最近一次推进的月份，-1 已完
   seed: number; rng: number;
   tick: number; month: number;
@@ -133,6 +135,12 @@ export function battleState(s: State, provId: string): 'none' | 'past' | 'due' |
   return currentYear(s) >= y ? 'due' : 'future';
 }
 
+/** 记入你这一国的年表（结局时与史实对照）。 */
+export function annal(s: State, text: string) {
+  (s.annals ??= []).push({ month: s.month, text });
+  if (s.annals.length > 120) s.annals.splice(1, s.annals.length - 120);
+}
+
 export function log(s: State, text: string, kind: LogEntry['kind'] = 'info') {
   s.log.push({ month: s.month, text, kind });
   if (s.log.length > 200) s.log.splice(0, s.log.length - 200);
@@ -184,6 +192,7 @@ export function newGame(world: World, player: string, difficulty: Difficulty, se
   s.goals = (GOALS[`${SCENARIO.id}:${player}`] ?? []).map((g) => ({ ...g, done: false }));
   const me = nations[player].full;
   log(s, `${SCENARIO.opening}天下大势，由你执掌${me}${/[国室楚魏周越]$/.test(me) ? '' : '一方'}。`, 'info');
+  annal(s, `执掌${me}，据城 ${provs.filter((p) => p.owner === player).length} 座`);
   return s;
 }
 
@@ -572,6 +581,9 @@ function setController(s: State, world: World, p: number, by: string) {
     s.nations[by].infamy += pr.dev * 0.5 * traitOf(s, by).infamy;
     if (by === s.player) log(s, `开拓${provName(world, p)}，纳入版图。`, 'good');
   } else if (by === s.player || prev === s.player || pr.owner === s.player) {
+    const capOf = Object.values(s.nations).find((x) => x.capital === p && x.alive);
+    if (capOf && by === s.player && capOf.id !== s.player) annal(s, `攻破${capOf.full}都城${provName(world, p)}`);
+    else if (capOf && capOf.id === s.player && prev === s.player) annal(s, `都城${provName(world, p)}为${nameOf(s, by)}所破`);
     const what = pr.owner === by ? `收复${provName(world, p)}` : `${nameOf(s, by)}攻占${provName(world, p)}`;
     log(s, what, by === s.player ? 'good' : 'bad');
   }
@@ -728,6 +740,7 @@ function destroy(s: State, id: string, text: string) {
   for (const k of Object.keys(s.coalitions)) s.coalitions[k] = s.coalitions[k].filter((x) => x !== id);
   s.claims = s.claims.filter((c) => c.by !== id);
   log(s, `${text}。`, id === s.player ? 'bad' : 'war');
+  if (id !== s.player && s.provs[n.capital]?.owner === s.player) annal(s, `灭${n.full}`);
   s.mapVersion++;
 }
 
@@ -762,6 +775,8 @@ export function declareWar(s: State, world: World, by: string, target: string): 
   const war: War = { id: s.nextId++, name: `${n.name}${s.nations[target].name}之战`, att: [by], def: [target], start: s.month };
   s.wars.push(war);
   log(s, `${n.full}向${nameOf(s, target)}宣战${claimed ? '' : '（师出无名）'}。`, 'war');
+  if (by === s.player) annal(s, `向${nameOf(s, target)}宣战`);
+  else if (target === s.player) annal(s, `${nameOf(s, by)}来犯`);
   // 合纵：攻打合纵对象时，其他成员随同出兵；合纵对象攻打成员时，其他成员来援
   const coalitionOf = (x: string) => s.coalitions[x] ?? [];
   if (coalitionOf(target).includes(by)) {
@@ -1107,6 +1122,10 @@ export function applyPeace(s: State, world: World, war: War, winnerSide: 'att' |
   s.wars = s.wars.filter((w) => w !== war);
   const terms = parts.length ? parts.join('、') : '白和，各守疆界';
   log(s, `${war.name}议和：${nameOf(s, wLead)}胜，${terms}。`, 'peace');
+  if (all.includes(s.player)) {
+    const foe = (sideOf(war, s.player) === winnerSide ? losers : winners)[0];
+    annal(s, `与${nameOf(s, foe)}议和${winners.includes(s.player) ? '，胜' : '，败'}：${terms}`);
+  }
   s.mapVersion++;
   for (const id of losers) if (!s.provs.some((p) => p.owner === id)) destroy(s, id, `${s.nations[id].full}已亡`);
 }
@@ -1235,6 +1254,7 @@ function checkGoals(s: State, world: World) {
     g.done = true;
     grantReward(s, world, s.player, g.reward);
     log(s, `历史目标「${g.title}」达成：${rewardText(g.reward)}。`, 'good');
+    annal(s, `达成「${g.title}」`);
     s.events.push({ id: s.nextId++, kind: 'goal', index: i });
   });
 }
@@ -1333,6 +1353,12 @@ export function continueConquest(s: State) {
 
 function checkEnd(s: State, world: World) {
   if (s.ended) return;
+  checkEnd0(s, world);
+  const e = s.ended as State['ended'];
+  if (e) annal(s, e.text.replace(/[。！]$/, ''));
+}
+
+function checkEnd0(s: State, world: World) {
   const me = s.nations[s.player];
   if (!me.alive) { s.ended = { win: false, text: `${me.full}社稷倾覆。` }; return; }
   if (s.endless) {
@@ -1385,6 +1411,10 @@ export function step(s: State, world: World, hooks: Hooks = {}) {
   if (s.tick % TICKS_PER_MONTH === 0) {
     monthly(s, world);
     checkGoals(s, world);
+    // 疆域每过一成记一笔
+    const tenth = Math.floor(realmShare(s, world, s.player) * 10);
+    if (s.annalShare === undefined) s.annalShare = tenth;
+    else if (tenth > s.annalShare) { s.annalShare = tenth; if (tenth >= 2) annal(s, `疆域过天下${'一二三四五六七八九'[tenth - 1]}成`); }
     runHistory(s, world);
     runTimeline(s, world);
     hooks.ai?.(s, world, 'month');

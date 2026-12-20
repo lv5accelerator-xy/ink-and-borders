@@ -93,6 +93,8 @@ class Heap {
 }
 
 export const MAX_GROW_COST = 80;
+/** 渡海相连的城邑（台湾海峡）。 */
+export const SEA_LINKS: [string, string][] = [['yizhou', 'minnan'], ['yizhou', 'minyue'], ['yizhou', 'jianan']];
 
 export function buildWorld(geo: GeoData = geoJson as unknown as GeoData, seedRows: SeedRow[] = SEEDS): World {
   const { w: W, h: H } = geo;
@@ -168,6 +170,12 @@ export function buildWorld(geo: GeoData = geoJson as unknown as GeoData, seedRow
     if (a < 0) continue;
     if (x + 1 < W) { const b = cellProv[y * W + x + 1]; if (b >= 0 && b !== a) { neigh[a].add(b); neigh[b].add(a); } }
     if (y + 1 < H) { const b = cellProv[(y + 1) * W + x]; if (b >= 0 && b !== a) { neigh[a].add(b); neigh[b].add(a); } }
+  }
+
+  // 隔海相望的城邑：没有陆路相连，但可渡海进军
+  for (const [x, y] of SEA_LINKS) {
+    const a = seedRows.findIndex((r) => r[0] === x), b = seedRows.findIndex((r) => r[0] === y);
+    if (a >= 0 && b >= 0) { neigh[a].add(b); neigh[b].add(a); }
   }
 
   let realmCells = 0;

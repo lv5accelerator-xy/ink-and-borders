@@ -22,3 +22,8 @@
 - Source (A): https://suno.com/song/dcebadd9-fa39-45c3-adea-2cdf7b243e5b
 - Menu asset: 22.827 s, eight bars (source 28.93462 to 51.76194 s), 0.7135 s overlap into the opening beat and an 8 ms boundary taper; the WAV master stays outside Git.
 - One loop for the entire setup menu. First browser click unlocks playback; changing scenario, faction or difficulty does not restart it. Starting or resuming a game crossfades into that scenario's music. The existing music toggle covers both.
+
+## Ending: 终章
+
+- Plays once after the victory/defeat cue when a game ends, fading in over 2.5 s; leaving the ending (continue conquest, new game, menu) fades it out. Asset id `bgm/ending`; the game stays silent there if the file is missing.
+- Candidates (Suno, instrumental, 2026-12-20): [A](https://suno.com/song/aefc0d1b-fd3f-4d93-b97c-fcc1526e3007), [B](https://suno.com/song/6fb7f488-0670-4c94-8b10-8ab4c7bdc63b). B picked: fuller arc and a natural decay; A clips at the peak.

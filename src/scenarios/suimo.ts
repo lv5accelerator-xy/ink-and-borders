@@ -168,6 +168,8 @@ export const SUIMO: ScenarioDef = {
     ['liao', '獠', 108.0, 24.4, null, 1],
     ['luoyue', '骆越', 108.35, 22.9, null, 1],
     ['jianan', '建安', 119.3, 26.08, null, 1],
+    ['minnan', '南安', 117.6, 24.55, null, 1],
+    ['yizhou', '流求', 120.95, 23.75, null, 1],
     ['qianzhong', '黔中', 109.4, 28.3, null, 1],
   ],
   battles: {

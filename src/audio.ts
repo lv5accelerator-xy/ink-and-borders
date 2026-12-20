@@ -136,7 +136,7 @@ export class GameAudio {
   update(ended: boolean, pressure: boolean, cue?: Cue) {
     if (ended !== this.pausedByEnd) {
       this.pausedByEnd = ended; this.request++;
-      if (ended) { this.current = undefined; this.fadeOut(0.8); this.stopEffects(); }
+      if (ended) { this.current = undefined; this.fadeOut(0.8); this.stopEffects(); void this.playEnding(); }
       else { this.stopEffects(); void this.sync(); }
     }
     const now = performance.now();
@@ -172,6 +172,22 @@ export class GameAudio {
     source.onended = () => { source.disconnect(); gain.disconnect(); };
     source.start(now);
     this.loop = { source, gain }; this.current = target;
+  }
+
+  /** 结局音乐：胜负音效之后淡入，只放一遍。 */
+  private async playEnding() {
+    const ctx = this.ctx, token = this.request;
+    if (!ctx || ctx.state !== 'running') return;
+    const buffer = await this.get('bgm/ending');
+    if (!buffer || token !== this.request || !this.pausedByEnd || !this.musicBus) return;
+    const t = ctx.currentTime + 2.2;
+    const source = ctx.createBufferSource(), gain = ctx.createGain();
+    source.buffer = buffer; source.loop = false;
+    gain.gain.setValueAtTime(0, t); gain.gain.linearRampToValueAtTime(1, t + 2.5);
+    source.connect(gain).connect(this.musicBus);
+    source.onended = () => { source.disconnect(); gain.disconnect(); if (this.loop?.source === source) this.loop = undefined; };
+    source.start(t);
+    this.loop = { source, gain };
   }
 
   private fadeOut(seconds: number) {
