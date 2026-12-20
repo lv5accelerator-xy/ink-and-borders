@@ -673,7 +673,7 @@ describe('borrowing Jingzhou (赤壁)', () => {
     try {
       const w = buildWorld();
       const s = newGame(w, 'wu', 'normal', 9);
-      s.month = 19;
+      s.month = 23;
       for (let t = 0; t < TICKS_PER_MONTH * 2 && !s.events.some((e) => e.kind === 'history' && e.key === 'lendJing'); t++) {
         s.events = s.events.filter((e) => e.kind === 'history' && e.key === 'lendJing');
         step(s, w);
@@ -702,14 +702,14 @@ describe('historical events', () => {
     try {
       const w = buildWorld();
       const s = newGame(w, 'han', 'normal', 3);
-      s.month = 10;
+      s.month = 14;
       runHistory(s, w);
       const ev = s.events.find((e) => e.kind === 'history' && e.key === 'yiDi');
       expect(ev && ev.kind === 'history' && ev.ask).toBe(true);
       if (ev && ev.kind === 'history') resolveHistory(s, w, ev.key, ev.data, true);
       expect(atWar(s, 'han', 'chu')).toBe(true);
       expect(hasClaim(s, 'han', w.byId.get('pengcheng')!)).toBe(true);
-      expect(s.scripted?.yiDi).toBe(10);
+      expect(s.scripted?.yiDi).toBe(14);
     } finally { setScenario('warring'); }
   });
 
@@ -718,7 +718,7 @@ describe('historical events', () => {
     try {
       const w = buildWorld();
       const s = newGame(w, 'jingnan', 'normal', 3);
-      s.month = 8;
+      s.month = 11;
       s.wars = s.wars.filter((x) => !(x.att.includes('shu') || x.def.includes('shu')) || !(x.att.includes('jingnan') || x.def.includes('jingnan')));
       runHistory(s, w);
       expect(atWar(s, 'shu', 'jingnan')).toBe(true);
@@ -759,6 +759,50 @@ describe('historical events', () => {
       s.month = 40;
       runHistory(s, w);
       expect(s.scripted?.jiangdu).toBe(-1);
+    } finally { setScenario('warring'); }
+  });
+});
+
+describe('historical mode', () => {
+  const run = (s: State, w: ReturnType<typeof buildWorld>, months: number) => {
+    for (let t = 0; t < months * TICKS_PER_MONTH; t++) { s.events.length = 0; step(s, w, { ai: runAI }); if (s.ended) s.ended = null; }
+  };
+
+  test('computer states follow the timeline: Qin takes Han around 前230', () => {
+    const s = newGame(world, 'yan', 'normal', 3, true);
+    s.month = 347; // 前232年12月
+    for (const id of s.order) s.nations[id].troops = 0; // 让电脑无力自行开战也看得出是史实在推进
+    run(s, world, 15);
+    expect(s.nations.han.alive).toBe(false);
+    expect(s.provs[world.byId.get('xinzheng')!].owner).toBe('qin');
+    expect(s.log.some((l) => l.text.startsWith('史实：内史腾攻韩'))).toBe(true);
+  });
+
+  test('the computer does not start wars of its own', () => {
+    const s = newGame(world, 'yan', 'normal', 4, true);
+    run(s, world, 24);
+    const wars = s.wars.filter((x) => !x.att.includes('yan') && !x.def.includes('yan'));
+    expect(wars.every((x) => x.name === '长平之役')).toBe(true);
+    expect(s.attacks.filter((a) => a.by !== 'yan' && s.provs[a.target].controller !== 'yan').length).toBe(0);
+  });
+
+  test('when history comes for you, that state declares war instead of taking your towns', () => {
+    const s = newGame(world, 'han', 'normal', 5, true);
+    s.month = 347;
+    run(s, world, 2);
+    expect(atWar(s, 'qin', 'han')).toBe(true);
+    expect(s.provs[world.byId.get('xinzheng')!].owner).toBe('han');
+  });
+
+  test('events fire on their date in historical mode even when the usual conditions fail', () => {
+    setScenario('sanguo');
+    try {
+      const w = buildWorld();
+      const s = newGame(w, 'wei', 'normal', 6, true);
+      s.alliances = [];
+      s.month = 24;
+      runHistory(s, w);
+      expect(s.scripted?.lendJing).toBe(24);
     } finally { setScenario('warring'); }
   });
 });

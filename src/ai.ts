@@ -6,6 +6,7 @@ import {
   truceUntil, warScore, warsOf, monthlyIncome, recruit, reinforce, recallGuard, incomingAttacks,
 } from './sim';
 import type { World } from './world';
+import { aiFree } from './timeline';
 
 const AGGRO: Record<string, number> = { exp: 1.25, opp: 1.6, cau: 2.2 };
 
@@ -72,9 +73,9 @@ function tactics(s: State, world: World, id: string) {
     const pr = s.provs[p];
     if (pr.controller === id) continue;
     if (pr.controller === null) {
-      if (n.minor) continue;
+      if (n.minor || s.historical) continue;
       if (pr.owner !== null) continue;
-    } else if (!enemies.includes(pr.controller) || sphereBlocks(s, id, pr.controller)) continue;
+    } else if (!enemies.includes(pr.controller) || sphereBlocks(s, id, pr.controller) || !aiFree(s, id, pr.controller)) continue;
     if (mine.some((a) => a.target === p)) continue;
     if (!canAttack(s, world, id, p).ok) continue;
     const def = Math.max(30, defenseOf(s, world, p));
@@ -150,8 +151,8 @@ function diplomacy(s: State, world: World, id: string) {
     }
   }
 
-  // 宣战
-  if (warsOf(s, id).length || n.minor || n.passive) return;
+  // 宣战（史实模式下电脑不自行开战，照史实进程来）
+  if (s.historical || warsOf(s, id).length || n.minor || n.passive) return;
   if (n.troops < cap * 0.75 || n.stability < 35) return;
   const myPower = n.troops + alliesOf(s, id).reduce((a, x) => a + s.nations[x].troops * 0.5, 0);
   let target: string | null = null, best = 0;
@@ -194,6 +195,7 @@ function peace(s: State, world: World, id: string) {
     if (!side || war[side][0] !== id) continue; // 只有战争领袖议和
     const other = side === 'att' ? 'def' : 'att';
     const enemyLead = war[other][0];
+    if (!aiFree(s, id, enemyLead)) continue;
     const score = warScore(s, war, side);
     const months = s.month - war.start;
     const n = s.nations[id];

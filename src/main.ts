@@ -69,9 +69,9 @@ const host: UIHost = {
     if (state) state.defendRatio = on ? ratio : 0;
   },
   select(p) { host.selected = p; },
-  newGame(player: string, diff: Difficulty, scenario: string) {
+  newGame(player: string, diff: Difficulty, scenario: string, historical = false) {
     useWorld(scenario);
-    state = createGame(world, player, diff);
+    state = createGame(world, player, diff, undefined, historical);
     state.defendRatio = host.defendOn ? host.defendRatio : 0;
     host.selected = state.nations[player].capital;
     lastSavedYear = 0;

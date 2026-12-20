@@ -28,7 +28,7 @@ export interface UIHost {
   defendRatio: number;
   setDefend(on: boolean, ratio: number): void;
   select(p: number): void;
-  newGame(player: string, diff: Difficulty, scenario: string): void;
+  newGame(player: string, diff: Difficulty, scenario: string, historical?: boolean): void;
   continueGame(slot?: number): void;
   hasSave(): { player: string; month: number; scenario?: string } | null;
   save(slot?: number): boolean;
@@ -99,6 +99,7 @@ export class UI {
   private tutBase = 0;
   private page: 'gate' | 'title' | 'scenario' | 'nation' | 'settings' | 'howto' | 'load' = 'gate';
   private menuDiff: Difficulty = 'normal';
+  private menuHist = false;
   private menuPick = 'qin';
   private menuScenario = 'warring';
   private panelOpen = true;
@@ -234,6 +235,7 @@ export class UI {
         <div class="diff"><span>难度</span><div class="seg">${diffs.map(([k, tt, tip]) => `<button class="${k === this.menuDiff ? 'on' : ''}" data-a="diff" data-id="${k}" title="${tip}">${tt}</button>`).join('')}</div></div>
         <p class="muted small">${diffs.find(([k]) => k === this.menuDiff)![2]}</p>
         <label class="tut-toggle"><input type="checkbox" data-a="tut-toggle" ${tutPref().on ? 'checked' : ''}/> 新手引导<small>开局后一步步教你出兵、守城、宣称</small></label>
+        <label class="tut-toggle"><input type="checkbox" data-a="hist-toggle" ${this.menuHist ? 'checked' : ''}/> 史实模式<small>电脑各国不自行开战，照史实年月扩张、灭国，史事到期必发；你执掌的一方不受约束</small></label>
         <button class="go" data-a="start">执掌${esc(d.full)} · 开局</button>
       </aside>`;
   }
@@ -296,6 +298,7 @@ export class UI {
       <li><b>国策代价：</b>国策有好处也有代价，比如商鞅变法收入少一成，开局选国时看清楚。</li>
       <li><b>存档与史册：</b>☰ 菜单里有三个手动存档位，开局画面可以读取；史册记下本局触发过的经典战役和史事。</li>
       <li><b>史事：</b>到了史实年份、形势也对得上时，会发生借荆州、窃符救赵这类历史事件。轮到你执掌的一方拍板时，会先问你。</li>
+      <li><b>史实模式：</b>选国时可勾选。电脑各国不再自行开战，而是照史实年月扩张、灭国（比如前230年秦灭韩、219年吕蒙取荆州），史事到期必发。你执掌的一方不受约束；史实上要灭你的那一国，会照时间向你宣战，城要它真打下来。</li>
       <li><b>剧本：</b>开局画面可选战国、楚汉、三国、隋末四个剧本，城邑、势力和经典战役各不相同。</li>
       <li><b>胜利：</b>据有天下六成之地，或尽灭其余群雄。到${yearLabel(END_YEAR)}年仍未一统，则以疆域论高下。获胜后可以选「继续征战」，不再计年限，一直打到灭尽所有国家（连同小国）为止。</li>
       <li><b>快捷键：</b>空格暂停，1–5 调速度，滚轮缩放，拖动平移。</li>
@@ -377,7 +380,7 @@ export class UI {
       ${s.endless
         ? `<div class="stat" title="继续征战中：灭尽其余各国方告终局"><span>疆域</span><b>${(share * 100).toFixed(1)}%</b></div><div class="stat warn" title="${remainingRivals(s).map((id) => esc(s.nations[id].full)).join('、')}"><span>余国</span><b>${remainingRivals(s).length}</b></div>`
         : `<div class="stat" title="据有天下 ${Math.round(WIN_SHARE * 100)}% 之地即一统"><span>疆域</span><b>${(share * 100).toFixed(1)}%</b><i class="bar"><i style="width:${Math.min(100, (share / WIN_SHARE) * 100)}%"></i></i></div>`}
-      <div class="date"><b>${dateLabel(s.endless ? s.month : Math.min(s.month, totalMonths() - 1))}</b></div>
+      <div class="date"${s.historical ? ' title="史实模式：电脑各国照史实进程扩张"' : ''}><b>${dateLabel(s.endless ? s.month : Math.min(s.month, totalMonths() - 1))}</b>${s.historical ? '<small class="hist-tag">史实</small>' : ''}</div>
       <div class="speed">${speeds.map((t, i) => `<button class="${this.host.speed === i ? 'on' : ''}" data-a="speed" data-id="${i}">${t}</button>`).join('')}</div>
       <button class="btn ghost" data-a="menu" title="存档与菜单">☰</button>
     </div>`;
@@ -895,7 +898,8 @@ export class UI {
       case 'tut-toggle': { const t = tutPref(); t.on = !t.on; storeTut(t); return; }
       case 'pick': this.menuPick = id; this.renderFront(); return;
       case 'diff': this.menuDiff = id as Difficulty; this.renderFront(); return;
-      case 'start': this.host.newGame(this.menuPick, this.menuDiff, this.menuScenario); return;
+      case 'start': this.host.newGame(this.menuPick, this.menuDiff, this.menuScenario, this.menuHist); return;
+      case 'hist-toggle': this.menuHist = !this.menuHist; return;
       case 'continue': this.host.continueGame(); return;
     }
     if (!s) return;

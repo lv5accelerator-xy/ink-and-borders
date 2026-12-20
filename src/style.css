@@ -41,6 +41,7 @@ button { font: inherit; color: inherit; }
 .stat .bar i { display: block; height: 100%; background: var(--accent); }
 .stat.troops { min-width: 150px; }
 .date { margin-left: auto; font: 600 var(--fs-base) var(--serif); padding: 0 8px; }
+.hist-tag { margin-left: 6px; padding: 0 5px; border-radius: var(--r-sm); background: var(--c-cinnabar-soft); color: var(--c-cinnabar-deep); font: 600 var(--fs-xs) var(--serif); vertical-align: middle; }
 .speed { display: flex; border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
 .speed button { border: 0; background: var(--c-paper-3); padding: 4px 8px; cursor: pointer; border-left: 1px solid var(--line); }
 .speed button:first-child { border-left: 0; }

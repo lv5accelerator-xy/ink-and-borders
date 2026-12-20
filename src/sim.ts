@@ -4,6 +4,7 @@ import { JING_PROVS } from './scenarios/sanguo';
 import { BATTLES, INITIAL_ALLIANCES, INITIAL_INFAMY, INITIAL_WARS, NATIONS, OPINIONS, SCENARIO, SEEDS, START_YEAR, END_YEAR, TRAITS, battleYear, yearLabel, type Personality } from './scenario';
 import type { World } from './world';
 import { runHistory } from './history';
+import { runTimeline } from './timeline';
 
 export const TPS = 10; // 每秒逻辑帧（1 倍速）
 export const TICKS_PER_MONTH = 30;
@@ -69,6 +70,8 @@ export interface State {
   scripted?: Record<string, number>; // 剧本专属历史事件：已触发的月份，-1 表示错过
   histNo?: string[]; // 历史事件里没照史实办的
   lent?: number[]; // 借荆州借出的城
+  historical?: boolean; // 史实模式：电脑照史实进程扩张
+  timeline?: Record<string, number>; // 史实进程各步：最近一次推进的月份，-1 已完
   seed: number; rng: number;
   tick: number; month: number;
   player: string; difficulty: Difficulty;
@@ -143,7 +146,7 @@ export function provName(world: World, p: number) { return world.provs[p].name; 
 
 // ---------- 建局 ----------
 
-export function newGame(world: World, player: string, difficulty: Difficulty, seed = Date.now() % 1e9): State {
+export function newGame(world: World, player: string, difficulty: Difficulty, seed = Date.now() % 1e9, historical = false): State {
   const nations: Record<string, Nation> = {};
   for (const d of NATIONS) {
     nations[d.id] = {
@@ -174,7 +177,7 @@ export function newGame(world: World, player: string, difficulty: Difficulty, se
     version: SAVE_VERSION, scenario: SCENARIO.id, seed, rng: seed | 0, tick: 0, month: 0, player, difficulty,
     nations, order: NATIONS.map((n) => n.id), provs, attacks: [], wars: [], claims: [],
     alliances: INITIAL_ALLIANCES.map(([a, b]) => [a, b] as [string, string]), truces: [], opinion, coalitions: {}, log: [], events: [], battlesSeen: [],
-    nextId: 1, mapVersion: 1, ended: null, endless: false,
+    nextId: 1, mapVersion: 1, ended: null, endless: false, historical: historical || undefined,
   };
   for (const n of Object.values(nations)) n.troops = Math.round(troopCap(s, world, n.id) * 0.6);
   for (const w of INITIAL_WARS) s.wars.push({ id: s.nextId++, name: w.name, att: [...w.att], def: [...w.def], start: w.start ?? 0 });
@@ -1383,6 +1386,7 @@ export function step(s: State, world: World, hooks: Hooks = {}) {
     monthly(s, world);
     checkGoals(s, world);
     runHistory(s, world);
+    runTimeline(s, world);
     hooks.ai?.(s, world, 'month');
   }
 }
@@ -1425,12 +1429,16 @@ export function refuseLendJing(s: State) {
 
 /** 历史事件里的城邑易手：不打仗，直接交割（旧主记作 prev）。 */
 export function transferProvs(s: State, provs: number[], to: string) {
+  const losers = new Set<string>();
   for (const p of provs) {
     const pr = s.provs[p];
     if (!pr.owner || pr.owner === to) continue;
+    losers.add(pr.owner);
     dropGuard(s, p, 1);
     pr.prev = pr.owner; pr.owner = to; pr.controller = to; pr.core = false; pr.ownedSince = s.month;
     s.attacks = s.attacks.filter((a) => a.target !== p);
   }
+  // 交割完一寸土地也不剩的，灭国
+  for (const l of losers) if (s.nations[l]?.alive && !s.provs.some((p) => p.owner === l || p.controller === l)) destroy(s, l, `${s.nations[l].full}已亡`);
   s.mapVersion++;
 }

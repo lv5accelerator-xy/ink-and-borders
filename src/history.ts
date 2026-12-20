@@ -20,6 +20,10 @@ export interface HistDef {
   notify: string[];
   /** 形势是否对得上（参与者是否健在等）。 */
   ready(s: State, w: World): boolean;
+  /** 史实模式下只看这些势力是否健在，到期必发（默认只看拍板一方）。 */
+  need?: string[];
+  /** 史实模式下额外的条件。 */
+  histOk?(s: State): boolean;
   /** 具体条款，算好后存进事件。 */
   terms?(s: State, w: World): HistData;
   title: string;
@@ -65,7 +69,7 @@ function joinAgainst(s: State, ally: string, friend: string, enemy: string) {
 export const HISTORY: HistDef[] = [
   // ---------- 战国 · 长平之役（前260年起） ----------
   {
-    key: 'zhaoKuo', scenario: 'warring', from: 3, until: 12, who: 'zhao', notify: ['qin'],
+    key: 'zhaoKuo', scenario: 'warring', from: 3, until: 12, who: 'zhao', notify: ['qin'], need: ['zhao', 'qin'],
     ready: (s) => alive(s, 'qin', 'zhao') && atWar(s, 'qin', 'zhao'),
     title: '长平换将',
     ask: '廉颇坚壁不出，秦人散布流言：“秦之所恶，独畏马服君之子赵括为将耳。”赵王欲以赵括代廉颇。',
@@ -79,7 +83,7 @@ export const HISTORY: HistDef[] = [
     no: (s) => { s.nations.zhao.stability -= 8; log(s, '赵王仍用廉颇，坚壁固守，朝中流言不息。', 'war'); },
   },
   {
-    key: 'xinling', scenario: 'warring', from: 24, until: 48, who: 'wei', notify: ['zhao', 'qin'],
+    key: 'xinling', scenario: 'warring', from: 36, until: 60, who: 'wei', notify: ['zhao', 'qin'], need: ['wei', 'zhao', 'qin'],
     ready: (s) => alive(s, 'qin', 'zhao', 'wei') && atWar(s, 'qin', 'zhao') && !atWar(s, 'wei', 'zhao') && !allied(s, 'wei', 'qin'),
     title: '窃符救赵',
     ask: '秦军围邯郸，赵求救于魏。魏王畏秦，令晋鄙驻军观望。信陵君欲窃虎符、夺晋鄙之军救赵。',
@@ -95,17 +99,17 @@ export const HISTORY: HistDef[] = [
     no: (s) => { addOpinion(s, 'zhao', 'wei', -25); log(s, '魏王畏秦，按兵不救赵。', 'diplo'); },
   },
   {
-    key: 'zhengguo', scenario: 'warring', from: 60, until: 120, who: 'qin', notify: [],
+    key: 'zhengguo', scenario: 'warring', from: 168, until: 216, who: 'qin', notify: [],
     ready: (s) => alive(s, 'qin') && s.nations.qin.gold >= 120,
     title: '郑国渠',
     ask: '韩国水工郑国来秦，劝开渠引泾水灌关中。有人疑其为韩国疲秦之计。',
     told: '秦开郑国渠，关中为沃野。',
     yesLabel: '开渠（120 金）', noLabel: '不开',
     hint: '开渠：花 120 金，屯田升一级（已满则返 150 金），稳定 +5。不开：无事。',
-    aiYes: (s) => s.nations.qin.gold >= 120,
+    aiYes: (s) => s.nations.qin.gold >= 120 || !!s.historical,
     yes: (s) => {
       const n = s.nations.qin;
-      n.gold -= 120; n.stability += 5; addTech(s, 'qin', 'farm');
+      n.gold = Math.max(0, n.gold - 120); n.stability += 5; addTech(s, 'qin', 'farm');
       log(s, '郑国渠成，溉泽卤之地四万余顷，关中为沃野。', 'info');
     },
     no: (s) => log(s, '秦王疑郑国为韩国间谍，罢修渠之议。', 'info'),
@@ -122,7 +126,7 @@ export const HISTORY: HistDef[] = [
     yes: (s, w) => { addTroops(s, w, 'han', 0.2); addTech(s, 'han', 'arms'); log(s, '汉王斋戒设坛，拜韩信为大将。', 'war'); },
   },
   {
-    key: 'yingBu', scenario: 'chuhan', from: 14, until: 32, who: 'jiujiang', notify: ['han', 'chu'],
+    key: 'yingBu', scenario: 'chuhan', from: 20, until: 32, who: 'jiujiang', notify: ['han', 'chu'], need: ['jiujiang', 'han', 'chu'],
     ready: (s) => alive(s, 'jiujiang', 'han', 'chu') && !atWar(s, 'jiujiang', 'han') && !allied(s, 'jiujiang', 'han'),
     title: '英布归汉',
     ask: '汉王遣随何说九江王英布：项王屡召不至，已生嫌隙，不如背楚归汉。',
@@ -139,7 +143,7 @@ export const HISTORY: HistDef[] = [
     no: (s) => { addOpinion(s, 'han', 'jiujiang', -20); log(s, '九江王斩汉使，仍附项王。', 'diplo'); },
   },
   {
-    key: 'yiDi', scenario: 'chuhan', from: 10, until: 30, who: 'han', notify: ['chu'],
+    key: 'yiDi', scenario: 'chuhan', from: 14, until: 30, who: 'han', notify: ['chu'], need: ['han', 'chu'],
     ready: (s) => canStrike(s, 'han', 'chu'),
     terms: (s, w) => ({ provs: [], claims: [w.byId.get('pengcheng')!].filter((p) => p !== undefined && s.provs[p].owner === 'chu') }),
     title: '为义帝发丧',
@@ -156,23 +160,23 @@ export const HISTORY: HistDef[] = [
     no: (s) => log(s, '汉王闻义帝之死，按兵未发。', 'info'),
   },
   {
-    key: 'chenPing', scenario: 'chuhan', from: 26, until: 48, who: 'han', notify: ['chu'],
+    key: 'chenPing', scenario: 'chuhan', from: 26, until: 48, who: 'han', notify: ['chu'], need: ['han', 'chu'],
     ready: (s) => alive(s, 'han', 'chu') && atWar(s, 'han', 'chu') && s.nations.han.gold >= 100,
     title: '陈平反间',
     ask: '陈平请以黄金行反间于楚军，离间项王与范增、钟离眛。',
     told: '陈平行反间，项王疑范增，范增愤而辞归。',
     yesLabel: '行反间（100 金）', noLabel: '不必',
     hint: '行反间：花 100 金，西楚稳定 -15、兵力 -1 成。不行：无事。',
-    aiYes: (s) => s.nations.han.gold >= 100,
+    aiYes: (s) => s.nations.han.gold >= 100 || !!s.historical,
     yes: (s, w) => {
-      s.nations.han.gold -= 100; s.nations.chu.stability -= 15; addTroops(s, w, 'chu', -0.1);
+      s.nations.han.gold = Math.max(0, s.nations.han.gold - 100); s.nations.chu.stability -= 15; addTroops(s, w, 'chu', -0.1);
       log(s, '陈平反间：项王疑范增，范增怒而辞归，道死彭城。', 'diplo');
     },
     no: (s) => log(s, '汉王不纳陈平反间之策。', 'diplo'),
   },
   // ---------- 三国 · 赤壁（208年起） ----------
   {
-    key: 'lendJing', scenario: 'sanguo', from: 20, until: 48, who: 'wu', notify: ['shu'],
+    key: 'lendJing', scenario: 'sanguo', from: 24, until: 48, who: 'wu', notify: ['shu'], need: ['wu', 'shu'],
     ready: (s) => alive(s, 'wu', 'shu') && allied(s, 'wu', 'shu') && !atWar(s, 'wu', 'shu'),
     terms: (s, w) => lendJingTerms(s, w),
     title: '借荆州',
@@ -184,7 +188,7 @@ export const HISTORY: HistDef[] = [
     no: (s) => refuseLendJing(s),
   },
   {
-    key: 'southFour', scenario: 'sanguo', from: 8, until: 30, who: 'shu', notify: [],
+    key: 'southFour', scenario: 'sanguo', from: 11, until: 30, who: 'shu', notify: [], need: ['shu', 'jingnan'],
     ready: (s) => canStrike(s, 'shu', 'jingnan'),
     terms: (s) => ({ provs: [], claims: owned(s, 'jingnan') }),
     title: '南征四郡',
@@ -201,7 +205,7 @@ export const HISTORY: HistDef[] = [
     no: (s) => log(s, '刘备暂缓南征四郡。', 'info'),
   },
   {
-    key: 'intoShu', scenario: 'sanguo', from: 36, until: 72, who: 'yi', notify: ['shu'],
+    key: 'intoShu', scenario: 'sanguo', from: 36, until: 72, who: 'yi', notify: ['shu'], need: ['yi', 'shu'],
     ready: (s) => alive(s, 'yi', 'shu') && !atWar(s, 'yi', 'shu'),
     terms: (s) => ({ provs: [], claims: owned(s, 'yi') }),
     title: '刘备入蜀',
@@ -217,7 +221,7 @@ export const HISTORY: HistDef[] = [
     no: (s) => { addOpinion(s, 'shu', 'yi', -15); s.nations.yi.stability += 5; log(s, '刘璋纳黄权之谏，闭关不纳刘备。', 'diplo'); },
   },
   {
-    key: 'xiangShui', scenario: 'sanguo', from: 84, until: 120, who: 'shu', notify: ['wu'],
+    key: 'xiangShui', scenario: 'sanguo', from: 84, until: 120, who: 'shu', notify: ['wu'], need: ['shu', 'wu'],
     ready: (s) => alive(s, 'wu', 'shu') && !atWar(s, 'wu', 'shu') && (s.lent ?? []).some((p) => s.provs[p].owner === 'shu'),
     terms: (s, w) => {
       const lent = (s.lent ?? []).filter((p) => s.provs[p].owner === 'shu');
@@ -256,7 +260,7 @@ export const HISTORY: HistDef[] = [
     },
   },
   {
-    key: 'liMi', scenario: 'suimo', from: 18, until: 48, who: 'wagang', notify: ['tang'],
+    key: 'liMi', scenario: 'suimo', from: 21, until: 48, who: 'wagang', notify: ['tang'], need: ['wagang', 'tang'], histOk: (s) => s.player !== 'wagang',
     ready: (s) => s.player !== 'wagang' && alive(s, 'wagang', 'tang') && !atWar(s, 'wagang', 'tang')
       && s.provs.filter((p) => p.owner === 'wagang').length <= 3,
     terms: (s, w) => {
@@ -276,7 +280,7 @@ export const HISTORY: HistDef[] = [
     },
   },
   {
-    key: 'xuanwu', scenario: 'suimo', from: 108, until: 132, who: 'tang', notify: [],
+    key: 'xuanwu', scenario: 'suimo', from: 113, until: 132, who: 'tang', notify: [],
     ready: (s) => alive(s, 'tang'),
     title: '玄武门之变',
     ask: '太子建成、齐王元吉与秦王世民势同水火。秦王伏兵玄武门。',
@@ -298,7 +302,8 @@ export function runHistory(s: State, w: World) {
     if (def.scenario !== s.scenario || s.scripted[def.key] !== undefined) continue;
     if (s.month < def.from) continue;
     if (s.month >= def.until) { s.scripted[def.key] = -1; continue; }
-    if (!def.ready(s, w)) continue;
+    const ok = s.historical ? (def.need ?? [def.who]).every((id) => s.nations[id]?.alive) && (def.histOk?.(s) ?? true) : def.ready(s, w);
+    if (!ok) continue;
     const d = def.terms?.(s, w) ?? none;
     s.scripted[def.key] = s.month;
     const asks = s.player === def.who && !!def.no;
