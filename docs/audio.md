@@ -26,4 +26,4 @@
 ## Ending: 终章
 
 - Plays once after the victory/defeat cue when a game ends, fading in over 2.5 s; leaving the ending (continue conquest, new game, menu) fades it out. Asset id `bgm/ending`; the game stays silent there if the file is missing.
-- Candidates (Suno, instrumental, 2026-12-20): [A](https://suno.com/song/aefc0d1b-fd3f-4d93-b97c-fcc1526e3007), [B](https://suno.com/song/6fb7f488-0670-4c94-8b10-8ab4c7bdc63b). B picked: fuller arc and a natural decay; A clips at the peak.
+- Candidates (Suno, instrumental, 2026-12-20): [A](https://suno.com/song/aefc0d1b-fd3f-4d93-b97c-fcc1526e3007), [B](https://suno.com/song/6fb7f488-0670-4c94-8b10-8ab4c7bdc63b). B picked: fuller arc and a natural decay; A clips at the peak. Shipped asset: B as Ogg Vorbis q4, 48 kHz, -0.6 dB to sit with the scenario tracks, 3.5 s tail fade; the downloaded MP3 stays outside Git.
