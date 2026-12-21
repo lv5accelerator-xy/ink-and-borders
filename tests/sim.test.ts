@@ -878,3 +878,113 @@ describe('saves from an older map', () => {
     setScenario('warring');
   });
 });
+
+describe('achievements', () => {
+  const game = (sc: string, who: string, diff: 'easy' | 'normal' | 'hard' = 'normal', hist = false) => {
+    setScenario(sc);
+    const w = buildWorld();
+    return { w, s: newGame(w, who, diff, 11, hist) };
+  };
+  const ids = (xs: { id: string }[]) => xs.map((x) => x.id).sort();
+
+  test('unifying unlocks the matching ones once', async () => {
+    const A = await import('../src/achievements');
+    A.resetAch();
+    const { w, s } = game('sanguo', 'wei', 'hard', true);
+    expect(A.trackAchievements(s, w)).toEqual([]);
+    s.ended = { win: true, text: '曹操据有天下六成之地，一统天下！' };
+    const got = ids(A.trackAchievements(s, w));
+    expect(got).toEqual(['faithful', 'hard', 'hist-mode', 'sc-sanguo', 'unify'].sort());
+    expect(A.trackAchievements(s, w)).toEqual([]);
+    expect(s.ach?.got).toEqual(expect.arrayContaining(['unify', 'sc-sanguo']));
+    expect(Object.keys(A.unlockedAch())).toContain('hist-mode');
+    setScenario('warring');
+  });
+
+  test('a fallen side unifying early, breaking faith, and high infamy', async () => {
+    const A = await import('../src/achievements');
+    A.resetAch();
+    const { w, s } = game('warring', 'zhao');
+    s.nations.zhao.infamy = 230;
+    A.trackAchievements(s, w);
+    achNoteForTest(s);
+    s.ended = { win: true, text: '赵国一统天下！' };
+    const got = ids(A.trackAchievements(s, w));
+    expect(got).toContain('defy');
+    expect(got).toContain('infamous');
+    expect(got).not.toContain('faithful');
+    expect(got).not.toContain('early');
+    setScenario('warring');
+  });
+
+  test('time-out win is not a unification', async () => {
+    const A = await import('../src/achievements');
+    A.resetAch();
+    const { w, s } = game('warring', 'qin');
+    s.ended = { win: true, text: '至前221年，秦国疆域冠绝诸侯。' };
+    expect(A.trackAchievements(s, w)).toEqual([]);
+    setScenario('warring');
+  });
+
+  test('holding three besieged cities, wealth, a coalition beaten off', async () => {
+    const A = await import('../src/achievements');
+    A.resetAch();
+    const { w, s } = game('warring', 'qin');
+    const mine = s.provs.flatMap((p, i) => (p.owner === 'qin' ? [i] : [])).slice(0, 3);
+    s.attacks = mine.map((t) => ({ by: 'zhao', target: t })) as any;
+    A.trackAchievements(s, w);
+    s.attacks = [];
+    expect(ids(A.trackAchievements(s, w))).toContain('hold3');
+    s.wars.push({ id: 9999, name: '合纵伐秦', att: ['zhao', 'wei'], def: ['qin'], start: s.month });
+    s.month++; A.trackAchievements(s, w);
+    s.wars = s.wars.filter((x) => x.id !== 9999);
+    s.nations.qin.gold = 6000;
+    s.month++;
+    const got = ids(A.trackAchievements(s, w));
+    expect(got).toContain('coalition');
+    expect(got).toContain('rich');
+    setScenario('warring');
+  });
+
+  test('losing a besieged city spoils it', async () => {
+    const A = await import('../src/achievements');
+    A.resetAch();
+    const { w, s } = game('warring', 'qin');
+    const mine = s.provs.flatMap((p, i) => (p.owner === 'qin' ? [i] : [])).slice(0, 3);
+    s.attacks = mine.map((t) => ({ by: 'zhao', target: t })) as any;
+    A.trackAchievements(s, w);
+    s.provs[mine[0]].owner = 'zhao';
+    s.attacks = [];
+    expect(ids(A.trackAchievements(s, w))).not.toContain('hold3');
+    setScenario('warring');
+  });
+
+  test('all four scenarios unlock 遍历诸朝', async () => {
+    const A = await import('../src/achievements');
+    A.resetAch();
+    for (const [sc, who] of [['warring', 'qin'], ['chuhan', 'han'], ['sanguo', 'wei'], ['suimo', 'tang']] as const) {
+      const { w, s } = game(sc, who);
+      s.ended = { win: true, text: '一统天下！' };
+      const got = ids(A.trackAchievements(s, w));
+      if (sc === 'suimo') expect(got).toContain('all-eras'); else expect(got).not.toContain('all-eras');
+      if (sc === 'warring') expect(got).toContain('early');
+    }
+    setScenario('warring');
+  });
+
+  test('wiping out a state within a year of war', async () => {
+    const A = await import('../src/achievements');
+    A.resetAch();
+    const { w, s } = game('warring', 'qin');
+    s.wars.push({ id: 9998, name: '秦韩之战', att: ['qin'], def: ['han'], start: s.month });
+    A.trackAchievements(s, w);
+    s.month += 6;
+    s.provs[s.nations.han.capital].owner = 'qin'; s.provs[s.nations.han.capital].controller = 'qin';
+    s.nations.han.alive = false;
+    s.wars = s.wars.filter((x) => x.id !== 9998);
+    expect(ids(A.trackAchievements(s, w))).toContain('blitz');
+    setScenario('warring');
+  });
+});
+
+function achNoteForTest(s: State) { s.ach = { ...(s.ach ?? {}), betray: true }; }

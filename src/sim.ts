@@ -46,6 +46,20 @@ export interface Prov {
 }
 
 export interface Attack { id: number; by: string; target: number; troops: number; progress: number; met?: string[]; stall?: number; age?: number; snap?: number; emerg?: boolean; }
+/** 成就要看的本局经历，由 sim 里的几处钩子和 achievements.ts 的跟踪器写入。 */
+export interface AchTrack {
+  betray?: boolean; returned?: boolean; rewrite?: boolean; battles?: number;
+  peakInfamy?: number; lastMonth?: number; endSeen?: string;
+  warStart?: Record<string, number>; caps?: Record<string, number>; capCtl?: Record<string, string | null>; alive?: string[];
+  siege?: number[] | null; threeSince?: number; coal?: Record<string, number[]>;
+  got?: string[];
+}
+/** 记一笔玩家的经历，供成就判断。 */
+export function achNote(s: State, key: 'betray' | 'returned' | 'rewrite' | 'battles') {
+  const t = (s.ach ??= {});
+  if (key === 'battles') t.battles = (t.battles ?? 0) + 1; else t[key] = true;
+}
+
 export interface War { id: number; name: string; att: string[]; def: string[]; start: number; invited?: string[]; }
 export interface Claim { by: string; prov: number; ready: number; }
 export interface Truce { a: string; b: string; until: number; }
@@ -69,6 +83,7 @@ export interface State {
   scenario: string; // 剧本 id
   scripted?: Record<string, number>; // 剧本专属历史事件：已触发的月份，-1 表示错过
   histNo?: string[]; // 历史事件里没照史实办的
+  ach?: AchTrack; // 成就用的本局记录
   lent?: number[]; // 借荆州借出的城
   historical?: boolean; // 史实模式：电脑照史实进程扩张
   annals?: { month: number; text: string }[]; // 本局你这一国的大事，结局时对照史实
@@ -592,6 +607,7 @@ function setController(s: State, world: World, p: number, by: string) {
     s.battlesSeen.push(p);
     (s.chronicle ??= []).push({ prov: p, month: s.month, by: pr.controller ?? by });
     s.events.push({ id: s.nextId++, kind: 'battle', prov: p });
+    if (pr.controller === s.player) achNote(s, 'battles');
   }
   s.mapVersion++;
   // 被占领者的其他进攻若失去依托，在下次检查时撤回
@@ -766,6 +782,7 @@ export function declareWar(s: State, world: World, by: string, target: string): 
   if (wasAlly) {
     s.alliances = s.alliances.filter(([a, b]) => !((a === by && b === target) || (a === target && b === by)));
     n.stability -= 20;
+    if (by === s.player) achNote(s, 'betray');
     for (const o of s.order) addOpinion(s, o, by, -25);
     log(s, `${n.full}背盟攻打${nameOf(s, target)}，天下侧目。`, 'bad');
   }
@@ -853,6 +870,7 @@ export function joinWar(s: State, war: War, who: string, side: 'att' | 'def') {
 export function refuseCall(s: State, war: War, who: string, caller: string) {
   s.alliances = s.alliances.filter(([a, b]) => !((a === who && b === caller) || (a === caller && b === who)));
   s.nations[who].stability -= 5;
+  if (who === s.player) achNote(s, 'betray');
   addOpinion(s, caller, who, -40);
   log(s, `${nameOf(s, who)}拒绝援助${nameOf(s, caller)}，盟约破裂。`, 'diplo');
   void war;
@@ -1271,6 +1289,7 @@ export function returnCity(s: State, world: World, by: string, p: number): { ok:
   if (!world.provs[p].neighbors.some((x) => s.provs[x].owner === to)) return { ok: false, why: '原主已不与此城接壤，归还会成飞地' };
   if (wouldSplit(s, world, by, p)) return { ok: false, why: '归还会把你的疆土切成两块' };
   const cut = Math.min(s.nations[by].infamy, pr.dev * 3);
+  if (by === s.player) achNote(s, 'returned');
   s.nations[by].infamy -= cut;
   dropGuard(s, p, 1);
   pr.owner = to; pr.controller = to; pr.core = true; pr.ownedSince = s.month; pr.prev = by;

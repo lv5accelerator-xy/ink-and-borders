@@ -4,7 +4,7 @@ import type { World } from './world';
 import {
   type State, allied, atWar, warBetween, sideOf, joinWar, makeAlliance, breakAlliance, addOpinion,
   hasClaim, log, provName, troopCap, cessionPlan, lendJing, lendJingTerms, refuseLendJing,
-  techLevel, transferProvs, TECH_MAX, type TechId, declareWar, truceUntil, annal,
+  techLevel, transferProvs, TECH_MAX, type TechId, declareWar, truceUntil, annal, achNote,
 } from './sim';
 
 export interface HistData { provs: number[]; claims: number[] }
@@ -321,7 +321,7 @@ export function histDef(key: string) { return HISTORY.find((h) => h.key === key)
 export function resolveHistory(s: State, w: World, key: string, d: HistData, yes: boolean) {
   const def = histDef(key);
   if (!def) return;
-  if (yes) def.yes(s, w, d); else { def.no?.(s, w, d); (s.histNo ??= []).push(key); }
+  if (yes) def.yes(s, w, d); else { def.no?.(s, w, d); (s.histNo ??= []).push(key); achNote(s, 'rewrite'); }
   annal(s, `史事：${def.title}${yes ? '' : '（未照史实）'}`);
 }
 

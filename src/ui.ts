@@ -3,7 +3,7 @@ import { BATTLES, NATIONS, PLAYABLE, END_YEAR, SCENARIOS, battleYear, playableOf
 import {
   COST, RECRUIT_COST, graceLeft, remainingRivals, continueConquest, CLAIM_MONTHS, totalMonths, WIN_SHARE,
   type Building, type Difficulty, type PlayerEvent, type State, type War,
-  allianceAcceptance, allied, alliesOf, applyPeace, atWar, breakAlliance, build, buildCost, canAttack,
+  achNote, allianceAcceptance, allied, alliesOf, applyPeace, atWar, breakAlliance, build, buildCost, canAttack,
   battleState, currentYear, cessionPlan, wouldSplit, claimPending, dateLabel, declareWar, inviteAlly, cedeProv, goalProgress, coalitionThreat, returnCity, COALITION_FORM, COALITION_STRIKE, COALITION_BREAK, INFAMY_DECAY, TECH, TECH_IDS, TECH_MAX, techCost, techLevel, upgradeTech, type TechId, defenseOf, fabricateClaim, hasClaim, joinWar, launchAttack, makeAlliance,
   monthlyIncome, nameOf, overextension, peaceAcceptable, peaceCost, provinceCost, realmShare, recruit, refuseCall,
   retreat, sendGift, sideOf, troopCap, troopRegen, momentumOf, traitOf, MOMENTUM_STEP, TICKS_PER_MONTH, truceUntil, warScore, warsOf, reinforce, recallGuard, incomingAttacks, rivalsOf, guardCap, guardTotal,
@@ -12,6 +12,7 @@ import { formatTroops } from './render';
 import { GOALS, rewardText, type GoalDef } from './goals';
 import { histDef, historySeen, historyTotal, resolveHistory } from './history';
 import { histAnnals, verdict } from './annals';
+import { ACHIEVEMENTS, ACH_CATS, achDef, trackAchievements, unlockedAch, type AchDef } from './achievements';
 import { APP_VERSION, feedbackInfo, feedbackUrl, type FeedbackCtx } from './feedback';
 import type { World } from './world';
 
@@ -100,7 +101,9 @@ export class UI {
   private screen: 'menu' | 'game' = 'menu';
   private tut = -1; // 新手引导进行到第几步，-1 为不在引导中
   private tutBase = 0;
-  private page: 'gate' | 'title' | 'scenario' | 'nation' | 'settings' | 'howto' | 'load' = 'gate';
+  private page: 'gate' | 'title' | 'scenario' | 'nation' | 'settings' | 'howto' | 'load' | 'ach' = 'gate';
+  private achQueue: AchDef[] = [];
+  private achEl: HTMLElement | null = null;
   private menuDiff: Difficulty = 'normal';
   private menuHist = false;
   private menuPick = 'qin';
@@ -151,14 +154,14 @@ export class UI {
 
   private renderFront() {
     const page = this.page;
-    if (page === 'gate' || page === 'title' || page === 'settings' || page === 'howto' || page === 'load') {
+    if (page === 'gate' || page === 'title' || page === 'settings' || page === 'howto' || page === 'load' || page === 'ach') {
       this.host.preview(this.menuScenario, null);
     } else {
       this.host.preview(this.menuScenario, page === 'nation' ? this.menuPick : null);
     }
     this.host.music();
     const body = page === 'scenario' ? this.scenarioPage() : page === 'nation' ? this.nationPage()
-      : page === 'settings' ? this.settingsPage() : page === 'howto' ? this.howtoPage() : page === 'load' ? this.loadPage() : this.titlePage(page === 'gate');
+      : page === 'settings' ? this.settingsPage() : page === 'howto' ? this.howtoPage() : page === 'load' ? this.loadPage() : page === 'ach' ? this.achPage() : this.titlePage(page === 'gate');
     document.body.classList.add('on-front');
     document.body.classList.toggle('front-blur', page !== 'nation');
     this.modal.className = 'show front';
@@ -175,6 +178,7 @@ export class UI {
         ${this.host.saves().some((x) => x.slot > 0 && x.meta) ? `<button data-a="front" data-id="load"><b>读取存档</b><small>手动存档位</small></button>` : ''}
         <button data-a="front" data-id="scenario"><b>新的征程</b><small>${SCENARIOS.length} 个剧本，自 ${esc(SCENARIOS[0].era)} 至 ${esc(SCENARIOS[SCENARIOS.length - 1].era)}</small></button>
         <button data-a="front" data-id="howto"><b>兵法要略</b><small>怎么玩</small></button>
+        <button data-a="front" data-id="ach"><b>成就</b><small>已得 ${Object.keys(unlockedAch()).filter((k) => achDef(k)).length} / ${ACHIEVEMENTS.length}</small></button>
         <button data-a="front" data-id="settings"><b>设置</b><small>音乐与音效</small></button>
         <button data-a="feedback" data-id="title"><b>意见反馈</b><small>好玩、别扭、出 bug，都可以说</small></button>
       </nav>`;
@@ -242,6 +246,35 @@ export class UI {
         <label class="tut-toggle"><input type="checkbox" data-a="hist-toggle" ${this.menuHist ? 'checked' : ''}/> 史实模式<small>电脑各国不自行开战，照史实年月扩张、灭国，史事到期必发；你执掌的一方不受约束</small></label>
         <button class="go" data-a="start">执掌${esc(d.full)} · 开局</button>
       </aside>`;
+  }
+
+  private achGrid() {
+    const have = unlockedAch();
+    const n = ACHIEVEMENTS.filter((a) => have[a.id]).length;
+    const when = (t: number) => { const d = new Date(t); return `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()}`; };
+    return `<p class="ach-sum">已得 <b>${n}</b> / ${ACHIEVEMENTS.length}</p>` + ACH_CATS.map((c) => `<section class="ach-cat"><h3>${c}</h3><ul class="ach-grid">${ACHIEVEMENTS.filter((a) => a.cat === c).map((a) => {
+      const on = !!have[a.id];
+      const veiled = !on && a.hidden;
+      return `<li class="ach-item ${on ? 'on' : ''}"><span class="seal">${on ? esc(a.name.slice(0, 1)) : '？'}</span><b>${veiled ? '隐藏成就' : esc(a.name)}</b><small>${veiled ? '达成后揭晓' : esc(a.desc)}</small>${on ? `<em>${when(have[a.id])}</em>` : ''}</li>`;
+    }).join('')}</ul></section>`).join('') + '<p class="muted small">成就存在本机浏览器里，跟存档分开；换浏览器或清除浏览器数据会丢。</p>';
+  }
+
+  private achPage() {
+    return `<div class="ink-veil"></div>${this.backBar('成就', 'title', '六类 · 已达成的盖朱砂印')}<div class="sheet ach-sheet">${this.achGrid()}</div>`;
+  }
+
+  private achPop(a: AchDef) {
+    this.achQueue.push(a);
+    if (this.achEl) return;
+    const next = () => {
+      const x = this.achQueue.shift();
+      if (!x) { this.achEl?.remove(); this.achEl = null; return; }
+      if (!this.achEl) { this.achEl = document.createElement('div'); this.achEl.className = 'ach-pop'; document.body.appendChild(this.achEl); }
+      this.achEl.innerHTML = `<span class="seal">${esc(x.name.slice(0, 1))}</span><div><small>成就达成</small><b>${esc(x.name)}</b><p>${esc(x.desc)}</p></div>`;
+      this.achEl.classList.remove('show'); void this.achEl.offsetWidth; this.achEl.classList.add('show');
+      window.setTimeout(next, 3600);
+    };
+    next();
   }
 
   private settingsPage() {
@@ -335,6 +368,7 @@ export class UI {
       this.threats(s).map((a) => a.id).join(','), sel >= 0 ? Math.round(s.provs[sel].guard / 100) : 0].join('|');
     if (sig !== this.sig) { this.sig = sig; this.render(s); }
     this.live();
+    for (const a of trackAchievements(s, this.host.world)) this.achPop(a);
     if (s.events.length && s.events[0].id !== this.eventShown && !this.peaceWar) this.showEvent(s, s.events[0]);
     if (s.ended && !this.endShown) this.showEnd(s);
   }
@@ -856,6 +890,7 @@ export class UI {
       ${say ? `<p class="verdict">${esc(say)}</p>` : ''}
       ${h ? `<div class="annals"><section><h3>本局 · ${esc(s.nations[s.player].full)}</h3><ol>${mine || '<li>无大事可记</li>'}</ol></section><section><h3>史实</h3><ol>${theirs}</ol></section></div>` : ''}
       <ol class="rank">${rank.map((id) => `<li>${chip(s.nations[id].color)}${nm(s, id, true)}<b>${s.nations[id].alive ? (realmShare(s, w, id) * 100).toFixed(1) + '%' : '已亡'}</b></li>`).join('')}</ol>
+      ${s.ach?.got?.length ? `<div class="ach-new"><h3>本局新得成就</h3><p>${s.ach.got.map((id) => achDef(id)).filter(Boolean).map((a) => `<span title="${esc(a!.desc)}"><i>${esc(a!.name.slice(0, 1))}</i>${esc(a!.name)}</span>`).join('')}</p></div>` : ''}
       ${canGoOn ? `<p class="muted small">还有${remainingRivals(s).map((id) => esc(s.nations[id].name)).join('、')}未灭。可以继续征战，不再计年限，灭尽诸国方告终局。</p>` : ''}
       <div class="actions"><button class="btn ghost" data-a="feedback" data-id="end">意见反馈</button><button class="btn" data-a="end-stay">看看地图</button>${canGoOn ? '<button class="btn primary" data-a="end-continue">继续征战</button><button class="btn" data-a="quit">再来一局</button>' : '<button class="btn primary" data-a="quit">再来一局</button>'}</div></div>`;
   }
@@ -911,7 +946,7 @@ export class UI {
     this.modal.className = 'show';
     const ended = !!this.host.state()?.ended;
     this.modal.innerHTML = `<div class="dialog"><h2>菜单</h2>
-      <div class="col">${ended ? '<button class="btn" data-a="end-review">结局回顾</button>' : ''}<button class="btn" data-a="save">快速存档</button><button class="btn" data-a="slots">存档位…</button><button class="btn" data-a="chronicle">史册</button><button class="btn" data-a="help">怎么玩</button>
+      <div class="col">${ended ? '<button class="btn" data-a="end-review">结局回顾</button>' : ''}<button class="btn" data-a="save">快速存档</button><button class="btn" data-a="slots">存档位…</button><button class="btn" data-a="chronicle">史册</button><button class="btn" data-a="ach-dlg">成就</button><button class="btn" data-a="help">怎么玩</button>
       <button class="btn" data-a="feedback" data-id="menu">意见反馈</button>
       <button class="btn" data-a="quit">回到开局画面</button><button class="btn primary" data-a="resume">继续</button></div>
       <p class="muted small">快速存档存在自动存档位；每年年初也会自动存。都存在本机浏览器里。</p></div>`;
@@ -982,13 +1017,14 @@ export class UI {
         if (r.ok) { makeAlliance(s, me, id); this.toast(`${nameOf(s, id)}愿结盟好。`); } else this.toast(r.why, 'bad');
         this.sig = ''; break;
       }
-      case 'unally': breakAlliance(s, me, id); this.sig = ''; break;
+      case 'unally': breakAlliance(s, me, id); achNote(s, 'betray'); this.sig = ''; break;
       case 'gift': this.toast(sendGift(s, me, id) ? `${nameOf(s, id)}对你的好感上升。` : '金钱不足。', 'ok'); this.sig = ''; break;
       case 'peace': this.peaceWar = Number(id); this.host.setSpeed(0); this.renderPeace(s); break;
       case 'infamy': if (s.events[0]?.kind === 'coalitionWarn') { s.events.shift(); this.eventShown = -1; } this.showInfamy(s); break;
       case 'return-city': { const r = returnCity(s, w, me, Number(id)); this.toast(r.ok ? `已归还，恶名 -${Math.round(r.infamy!)}。` : r.why!, r.ok ? 'ok' : 'bad'); if (r.ok && this.modal.querySelector('.infamy')) this.showInfamy(s); this.sig = ''; break; }
       case 'chronicle': this.showChronicle(s); break;
       case 'menu-back': this.showMenuDialog(); break;
+      case 'ach-dlg': this.modal.innerHTML = `<div class="dialog ach-dialog"><h2>成就</h2>${this.achGrid()}<div class="actions"><button class="btn primary" data-a="menu-back">返回</button></div></div>`; break;
       case 'slots': this.showSaveSlots(); break;
       case 'save-slot': { const ok = this.host.save(Number(id)); this.toast(ok ? `已存入存档${'一二三'[Number(id) - 1]}。` : '存档失败：浏览器不允许本地存储。', ok ? 'ok' : 'bad'); this.showSaveSlots(); break; }
       case 'tut-next': this.tutAdvance(s); break;
