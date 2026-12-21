@@ -948,7 +948,7 @@ export class UI {
       case 'continue': this.host.continueGame(); return;
       case 'feedback': this.fbBack = id === 'menu' ? 'menu' : id === 'end' ? 'end' : 'close'; this.showFeedback(s, id); return;
       case 'fb-copy': this.copyFeedback(s, el.dataset.where ?? ''); return;
-      case 'fb-back': if (this.fbBack === 'menu' && s) this.showMenuDialog(); else if (this.fbBack === 'end' && s?.ended) this.showEnd(s); else this.closeModal(); return;
+      case 'fb-back': if (this.fbBack === 'menu' && s) this.showMenuDialog(); else if (this.fbBack === 'end' && s?.ended) this.showEnd(s); else if (document.body.classList.contains('on-front')) this.renderFront(); else this.closeModal(); return;
     }
     if (!s) return;
     const me = s.player;
