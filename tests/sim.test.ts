@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { histAnnals, verdict } from '../src/annals';
 import { HISTORY, runHistory, resolveHistory } from '../src/history';
 import { describe, expect, test } from 'vitest';
@@ -838,5 +839,21 @@ describe('map fill and annals', () => {
     expect(verdict(histAnnals('warring', 'han'), { unified: false, dead: true, year: -240, share: 0 }, yl)).toContain('比史实早亡 10 年');
     expect(verdict(histAnnals('suimo', 'wagang'), { unified: true, dead: false, year: 630, share: 0.6 }, yl)).toContain('改写');
     for (const sc of SCENARIOS) for (const n of playableOf(sc)) expect(histAnnals(sc.id, n.id), `${sc.id}:${n.id}`).toBeTruthy();
+  });
+});
+
+describe('player feedback link', () => {
+  test('prefills a GitHub issue with version and game info', async () => {
+    const { feedbackUrl, feedbackInfo, APP_VERSION, FEEDBACK_REPO } = await import('../src/feedback');
+    const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+    expect(APP_VERSION).toBe(pkg.version);
+    const c = { where: '结局', scenario: '三国 · 赤壁鏖兵', nation: '刘备', difficulty: '常', historical: true, date: '210年3月' };
+    const url = new URL(feedbackUrl(c));
+    expect(url.origin + url.pathname).toBe(`https://github.com/${FEEDBACK_REPO}/issues/new`);
+    expect(url.searchParams.get('title')).toBe(`试玩反馈 v${pkg.version}（赤壁鏖兵 · 刘备）：`);
+    const body = url.searchParams.get('body')!;
+    for (const t of [`版本：v${pkg.version}`, '剧本：三国 · 赤壁鏖兵', '势力：刘备', '难度：常 · 史实模式开', '游戏日期：210年3月', '入口：结局']) expect(body).toContain(t);
+    expect(feedbackInfo({ where: '开局画面' })).not.toContain('剧本');
+    expect(url.toString().length).toBeLessThan(6000);
   });
 });

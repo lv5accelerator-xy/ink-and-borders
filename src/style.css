@@ -222,6 +222,7 @@ button.stat.link b { text-decoration: underline dotted; text-underline-offset: 3
   border: 0; color: var(--c-on-dark); padding: 10px 24px; cursor: pointer; opacity: 0; animation: rise 0.6s ease-out forwards; transition: color 0.2s, letter-spacing 0.25s; }
 .title-menu button:nth-child(1) { animation-delay: 0.15s; } .title-menu button:nth-child(2) { animation-delay: 0.3s; }
 .title-menu button:nth-child(3) { animation-delay: 0.45s; } .title-menu button:nth-child(4) { animation-delay: 0.6s; }
+.title-menu button:nth-child(5) { animation-delay: 0.75s; } .title-menu button:nth-child(6) { animation-delay: 0.9s; }
 .title-menu b { font-size: var(--fs-2xl); letter-spacing: 0.35em; padding-left: 0.35em; }
 .title-menu small { font: var(--fs-sm) var(--sans); color: var(--c-on-dark-2); letter-spacing: 0.08em; }
 .title-menu button::before { content: ''; position: absolute; left: 50%; bottom: 6px; width: 0; height: 2px; background: var(--c-cinnabar); transition: width 0.25s, left 0.25s; }
@@ -404,3 +405,9 @@ body.in-prologue #hud { opacity: 0; pointer-events: none; }
 .scroll .name, .scroll .era, .scroll .glyph, .scroll .seals i, .front-bar h2,
 .seal-btn small, .seal-btn i, .big-seal, .dossier h3,
 .pro-card .era, .pro-card .you i, .topbar .me b { font-family: var(--f-name); font-weight: 400; font-synthesis: none; }
+
+/* 意见反馈 */
+.dialog.feedback { width: min(520px, 100%); }
+.dialog.feedback .fb-info { margin: 10px 0; padding: 8px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font: var(--fs-sm)/1.6 var(--sans); color: var(--muted); white-space: pre-wrap; word-break: break-all; max-height: 30vh; overflow: auto; }
+.dialog.feedback .actions { flex-wrap: wrap; }
+a.btn { text-decoration: none; display: inline-flex; align-items: center; }

@@ -8,6 +8,8 @@
 
 **[▶ 在线试玩](https://lv5accelerator-xy.github.io/ink-and-borders/)**：最新版本，浏览器直接玩，无需安装。每次推送到 main 都会自动构建并更新这个页面。
 
+**[✎ 意见反馈](https://github.com/lv5accelerator-xy/ink-and-borders/issues/new?template=feedback.md)**：试玩中觉得好玩、别扭或遇到 bug，都欢迎留言。游戏里开局画面、菜单（☰）和结局弹窗的“意见反馈”会自动带上版本与对局信息。
+
 ![舆图：七雄疆域、进军箭头与沦陷区斜纹](docs/images/screenshot-map.webp)
 
 ## 玩法
@@ -37,7 +39,10 @@
 ## 当前版本
 
 <!-- CURRENT_VERSION_START -->
-**v0.12.1**
+**v0.13.0**
+意见反馈入口：开局画面、游戏菜单（☰）和结局弹窗都有“意见反馈”，点开后可一键跳到本仓库的 GitHub 议题，版本、剧本、势力、难度、游戏日期已预填；没有 GitHub 账号的玩家可复制游戏信息转交。开局画面底部显示版本号。
+
+v0.12.1：
 结局音乐《山河争色 · 终章》（Suno 纯器乐，古琴、二胡、箫，约两分钟）接入：游戏结束时胜负音效之后淡入，只放一遍。
 
 v0.12.0：

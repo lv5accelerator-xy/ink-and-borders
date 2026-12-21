@@ -12,6 +12,7 @@ import { formatTroops } from './render';
 import { GOALS, rewardText, type GoalDef } from './goals';
 import { histDef, historySeen, historyTotal, resolveHistory } from './history';
 import { histAnnals, verdict } from './annals';
+import { APP_VERSION, feedbackInfo, feedbackUrl, type FeedbackCtx } from './feedback';
 import type { World } from './world';
 
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -94,6 +95,7 @@ export class UI {
   private sig = '';
   private eventShown = -1;
   private endShown = false;
+  private fbBack: 'close' | 'menu' | 'end' = 'close';
   private peaceWar: number | null = null;
   private screen: 'menu' | 'game' = 'menu';
   private tut = -1; // 新手引导进行到第几步，-1 为不在引导中
@@ -174,6 +176,7 @@ export class UI {
         <button data-a="front" data-id="scenario"><b>新的征程</b><small>${SCENARIOS.length} 个剧本，自 ${esc(SCENARIOS[0].era)} 至 ${esc(SCENARIOS[SCENARIOS.length - 1].era)}</small></button>
         <button data-a="front" data-id="howto"><b>兵法要略</b><small>怎么玩</small></button>
         <button data-a="front" data-id="settings"><b>设置</b><small>音乐与音效</small></button>
+        <button data-a="feedback" data-id="title"><b>意见反馈</b><small>好玩、别扭、出 bug，都可以说</small></button>
       </nav>`;
     return `<div class="ink-veil"></div>
       <div class="title-block">
@@ -183,7 +186,7 @@ export class UI {
         <p class="tagline">执一国之印　染万里山河</p>
       </div>
       ${items}
-      <footer class="front-foot">单机大战略 · 战国 · 楚汉 · 三国 · 隋唐</footer>`;
+      <footer class="front-foot">单机大战略 · 战国 · 楚汉 · 三国 · 隋唐 · v${APP_VERSION}</footer>`;
   }
 
   private backBar(title: string, to: string, sub = '') {
@@ -853,7 +856,7 @@ export class UI {
       ${h ? `<div class="annals"><section><h3>本局 · ${esc(s.nations[s.player].full)}</h3><ol>${mine || '<li>无大事可记</li>'}</ol></section><section><h3>史实</h3><ol>${theirs}</ol></section></div>` : ''}
       <ol class="rank">${rank.map((id) => `<li>${chip(s.nations[id].color)}${nm(s, id, true)}<b>${s.nations[id].alive ? (realmShare(s, w, id) * 100).toFixed(1) + '%' : '已亡'}</b></li>`).join('')}</ol>
       ${canGoOn ? `<p class="muted small">还有${remainingRivals(s).map((id) => esc(s.nations[id].name)).join('、')}未灭。可以继续征战，不再计年限，灭尽诸国方告终局。</p>` : ''}
-      <div class="actions"><button class="btn" data-a="end-stay">看看地图</button>${canGoOn ? '<button class="btn primary" data-a="end-continue">继续征战</button><button class="btn" data-a="quit">再来一局</button>' : '<button class="btn primary" data-a="quit">再来一局</button>'}</div></div>`;
+      <div class="actions"><button class="btn ghost" data-a="feedback" data-id="end">意见反馈</button><button class="btn" data-a="end-stay">看看地图</button>${canGoOn ? '<button class="btn primary" data-a="end-continue">继续征战</button><button class="btn" data-a="quit">再来一局</button>' : '<button class="btn primary" data-a="quit">再来一局</button>'}</div></div>`;
   }
 
   /** 国策说明：玩家之国效果全额，电脑之国减半。 */
@@ -870,10 +873,44 @@ export class UI {
       <div class="actions"><button class="btn primary" data-a="resume">好</button></div></div>`;
   }
 
+  private feedbackCtx(s: State | null, from: string): FeedbackCtx {
+    const where = from === 'menu' ? '游戏菜单' : from === 'end' ? '结局' : '开局画面';
+    const env = { screen: `${window.innerWidth}×${window.innerHeight}`, ua: navigator.userAgent };
+    if (!s || from === 'title') return { where, ...env };
+    const sc = scenarioById(s.scenario);
+    return {
+      where, ...env,
+      scenario: sc ? `${sc.era} · ${sc.name}` : s.scenario,
+      nation: s.nations[s.player]?.full,
+      difficulty: ({ easy: '易', normal: '常', hard: '难' } as const)[s.difficulty],
+      historical: !!s.historical,
+      date: dateLabel(s.month),
+      ending: s.ended ? s.ended.text : undefined,
+    };
+  }
+
+  private showFeedback(s: State | null, from: string) {
+    const c = this.feedbackCtx(s, from);
+    this.modal.className = 'show';
+    this.modal.innerHTML = `<div class="dialog feedback"><h2>意见反馈</h2>
+      <p>哪里好玩、哪里别扭、遇到什么 bug，都欢迎说。意见会留在游戏的 GitHub 仓库里，版本和对局信息已经替你填好。</p>
+      <pre class="fb-info">${esc(feedbackInfo(c))}</pre>
+      <p class="muted small">在 GitHub 留言要先登录，注册免费。没有账号的话，点“复制游戏信息”，连同你的意见一起发给把试玩页分享给你的人就行。</p>
+      <div class="actions"><button class="btn" data-a="fb-back">返回</button><button class="btn" data-a="fb-copy" data-where="${esc(from)}">复制游戏信息</button><a class="btn primary" href="${esc(feedbackUrl(c))}" target="_blank" rel="noopener noreferrer">去 GitHub 留言</a></div></div>`;
+  }
+
+  private copyFeedback(s: State | null, from: string) {
+    const text = `山河争色 试玩反馈\n${feedbackInfo(this.feedbackCtx(s, from))}`;
+    const done = () => this.toast('游戏信息已复制。', 'ok');
+    const fail = () => this.toast('浏览器不让复制，可以长按或拖选上面的信息手动复制。', 'bad');
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done, fail); else fail();
+  }
+
   private showMenuDialog() {
     this.modal.className = 'show';
     this.modal.innerHTML = `<div class="dialog"><h2>菜单</h2>
       <div class="col"><button class="btn" data-a="save">快速存档</button><button class="btn" data-a="slots">存档位…</button><button class="btn" data-a="chronicle">史册</button><button class="btn" data-a="help">怎么玩</button>
+      <button class="btn" data-a="feedback" data-id="menu">意见反馈</button>
       <button class="btn" data-a="quit">回到开局画面</button><button class="btn primary" data-a="resume">继续</button></div>
       <p class="muted small">快速存档存在自动存档位；每年年初也会自动存。都存在本机浏览器里。</p></div>`;
   }
@@ -909,6 +946,9 @@ export class UI {
       case 'start': this.host.newGame(this.menuPick, this.menuDiff, this.menuScenario, this.menuHist); return;
       case 'hist-toggle': this.menuHist = !this.menuHist; return;
       case 'continue': this.host.continueGame(); return;
+      case 'feedback': this.fbBack = id === 'menu' ? 'menu' : id === 'end' ? 'end' : 'close'; this.showFeedback(s, id); return;
+      case 'fb-copy': this.copyFeedback(s, el.dataset.where ?? ''); return;
+      case 'fb-back': if (this.fbBack === 'menu' && s) this.showMenuDialog(); else if (this.fbBack === 'end' && s?.ended) this.showEnd(s); else this.closeModal(); return;
     }
     if (!s) return;
     const me = s.player;
