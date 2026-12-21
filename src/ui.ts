@@ -384,6 +384,7 @@ export class UI {
       ${s.endless
         ? `<div class="stat" title="继续征战中：灭尽其余各国方告终局"><span>疆域</span><b>${(share * 100).toFixed(1)}%</b></div><div class="stat warn" title="${remainingRivals(s).map((id) => esc(s.nations[id].full)).join('、')}"><span>余国</span><b>${remainingRivals(s).length}</b></div>`
         : `<div class="stat" title="据有天下 ${Math.round(WIN_SHARE * 100)}% 之地即一统"><span>疆域</span><b>${(share * 100).toFixed(1)}%</b><i class="bar"><i style="width:${Math.min(100, (share / WIN_SHARE) * 100)}%"></i></i></div>`}
+      ${s.ended ? `<button class="stat link good" data-a="end-review" title="重新打开结局：本局年表与史实对照"><span>结局</span><b>回顾</b></button>` : ''}
       <div class="date"${s.historical ? ' title="史实模式：电脑各国照史实进程扩张"' : ''}><b>${dateLabel(s.endless ? s.month : Math.min(s.month, totalMonths() - 1))}</b>${s.historical ? '<small class="hist-tag">史实</small>' : ''}</div>
       <div class="speed">${speeds.map((t, i) => `<button class="${this.host.speed === i ? 'on' : ''}" data-a="speed" data-id="${i}">${t}</button>`).join('')}</div>
       <button class="btn ghost" data-a="menu" title="存档与菜单">☰</button>
@@ -908,8 +909,9 @@ export class UI {
 
   private showMenuDialog() {
     this.modal.className = 'show';
+    const ended = !!this.host.state()?.ended;
     this.modal.innerHTML = `<div class="dialog"><h2>菜单</h2>
-      <div class="col"><button class="btn" data-a="save">快速存档</button><button class="btn" data-a="slots">存档位…</button><button class="btn" data-a="chronicle">史册</button><button class="btn" data-a="help">怎么玩</button>
+      <div class="col">${ended ? '<button class="btn" data-a="end-review">结局回顾</button>' : ''}<button class="btn" data-a="save">快速存档</button><button class="btn" data-a="slots">存档位…</button><button class="btn" data-a="chronicle">史册</button><button class="btn" data-a="help">怎么玩</button>
       <button class="btn" data-a="feedback" data-id="menu">意见反馈</button>
       <button class="btn" data-a="quit">回到开局画面</button><button class="btn primary" data-a="resume">继续</button></div>
       <p class="muted small">快速存档存在自动存档位；每年年初也会自动存。都存在本机浏览器里。</p></div>`;
@@ -1007,7 +1009,8 @@ export class UI {
       case 'ev-no': this.resolveEvent(s, false); break;
       case 'ev-ok': this.resolveEvent(s, true); break;
       case 'ev-goto': { const p = Number(id); this.resolveEvent(s, true); this.host.focusProv(p); this.host.select(p); break; }
-      case 'end-stay': this.closeModal(); break;
+      case 'end-stay': this.closeModal(); this.sig = ''; this.toast('结局年表可随时从顶栏“结局 · 回顾”或菜单（☰）重新打开。'); break;
+      case 'end-review': if (s.ended) this.showEnd(s); break;
       case 'end-continue':
         if (continueConquest(s)) { this.endShown = false; this.closeModal(); this.sig = ''; this.host.save(); this.toast('继续征战：灭尽诸国方休。', 'ok'); }
         break;
