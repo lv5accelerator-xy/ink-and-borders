@@ -857,3 +857,24 @@ describe('player feedback link', () => {
     expect(url.toString().length).toBeLessThan(6000);
   });
 });
+
+describe('saves from an older map', () => {
+  test('a save with a different city count is not offered or loaded', async () => {
+    const store: Record<string, string> = {};
+    (globalThis as any).localStorage = { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => { store[k] = v; }, removeItem: (k: string) => { delete store[k]; } };
+    const { saveGame, loadGame, saveMeta } = await import('../src/save');
+    setScenario('chuhan');
+    const w = buildWorld();
+    const s = newGame(w, 'han', 'normal', 7);
+    expect(saveGame(s)).toBe(true);
+    expect(saveMeta()).not.toBeNull();
+    expect(loadGame()?.provs.length).toBe(s.provs.length);
+    const old = JSON.parse(store['ink-and-borders:save:v1']);
+    old.state.provs.splice(-3, 2);
+    store['ink-and-borders:save:v1'] = JSON.stringify(old);
+    expect(saveMeta()).toBeNull();
+    expect(loadGame()).toBeNull();
+    delete (globalThis as any).localStorage;
+    setScenario('warring');
+  });
+});

@@ -1,5 +1,12 @@
 // 存档：浏览器本地（localStorage），只存游戏状态，地图每次由数据重新生成。
 import { SAVE_VERSION, type State } from './sim';
+import { scenarioById } from './scenario';
+
+/** 地图改过城邑（如 v0.12.0 补闽南、台湾）后，旧存档的城邑序号对不上，不能再读。 */
+function fitsMap(st: State): boolean {
+  const sc = scenarioById(st.scenario ?? 'warring');
+  return !!sc && Array.isArray(st.provs) && st.provs.length === sc.seeds.length;
+}
 
 export const SAVE_KEY = 'ink-and-borders:save:v1';
 export const SETTINGS_KEY = 'ink-and-borders:settings:v1';
@@ -25,6 +32,8 @@ export function loadGame(slot = 0): State | null {
     if (!raw) return null;
     const data = JSON.parse(raw) as { state?: State };
     if (!data.state || data.state.version !== SAVE_VERSION) return null;
+    data.state.scenario ??= 'warring';
+    if (!fitsMap(data.state)) return null;
     for (const p of data.state.provs) p.guard ??= 0; // v0.1.0 存档没有驻军字段
     data.state.scenario ??= 'warring'; // v0.4.0 前只有战国剧本
     data.state.endless ??= false; // v0.3.1 前没有继续征战
@@ -41,6 +50,8 @@ export function saveMeta(slot = 0): SaveMeta | null {
     if (!raw) return null;
     const data = JSON.parse(raw) as { meta?: SaveMeta; state?: State };
     if (!data.state || data.state.version !== SAVE_VERSION || data.state.ended) return null;
+    data.state.scenario ??= 'warring';
+    if (!fitsMap(data.state)) return null;
     return data.meta ? { ...data.meta, scenario: data.meta.scenario ?? data.state.scenario ?? 'warring' } : null;
   } catch {
     return null;
