@@ -42,6 +42,7 @@ export interface Prov {
   city: boolean; fort: boolean; market: boolean;
   garrison: number; // 蛮荒之地的守军
   guard: number;    // 控制者派驻的守军（增援），不计入机动兵力
+  heldSince?: number; // 被占领（控制者不是主人）起始月份
   prev?: string;    // 议和割让前的原主，可以归还
 }
 
@@ -106,7 +107,7 @@ export interface State {
   events: PlayerEvent[];
   battlesSeen: number[];
   coalWarned?: number; // 上次提醒合纵将来伐的月份
-  chronicle?: { prov: number; month: number; by: string }[]; // 史册：触发过的经典战役
+  chronicle?: { prov: number; month: number; by: string; from?: string | null }[]; // 史册：触发过的经典战役
   goals?: (GoalDef & { done: boolean })[]; // 玩家的历史目标
   nextId: number;
   mapVersion: number;
@@ -278,6 +279,37 @@ export function upgradeTech(s: State, id: string, t: TechId): { ok: boolean; why
 }
 
 /** 攻城推进速度倍数：国策 × 势如破竹 × 军械。 */
+/** 剧本里某方在某件史事之前攻打某些势力受限（如赤壁之前北军不习水战）。 */
+export function curbMult(s: State, by: string, target: string | null) {
+  let m = 1;
+  for (const c of SCENARIO.curbs ?? []) {
+    if (c.by !== by || !target || !c.vs.includes(target) || (s.scripted?.[c.until] ?? undefined) !== undefined) continue;
+    m *= by === s.player ? c.playerMult : c.mult;
+  }
+  return m;
+}
+
+/** 分崩之国（passive）被人占住的州郡，满三个月便归附占领者。 */
+export const DEFECT_MONTHS = 3;
+function defections(s: State, world: World) {
+  const moved = new Map<string, number[]>();
+  s.provs.forEach((p, i) => {
+    const o = p.owner, c = p.controller;
+    if (!o || !c || o === c || !s.nations[o]?.passive || !s.nations[c]?.alive) return;
+    if (s.month - (p.heldSince ?? s.month) < DEFECT_MONTHS) return;
+    p.prev = o; p.owner = c; p.core = false; p.ownedSince = s.month;
+    (moved.get(c) ?? moved.set(c, []).get(c)!).push(i);
+  });
+  for (const [c, ps] of moved) {
+    const from = s.nations[s.provs[ps[0]].prev!];
+    const msg = `${ps.map((i) => provName(world, i)).join('、')}背${from.name}归附${nameOf(s, c)}。`;
+    log(s, msg, c === s.player ? 'good' : 'info');
+    if (c === s.player) annal(s, msg.replace(/。$/, ''));
+    s.mapVersion++;
+  }
+  for (const id of s.order) if (s.nations[id].alive && s.nations[id].passive && !s.provs.some((p) => p.owner === id || p.controller === id)) destroy(s, id, `${s.nations[id].full}已亡`);
+}
+
 export function attackMult(s: State, id: string) {
   return traitOf(s, id).attack * (1 + MOMENTUM_STEP * momentumOf(s, id)) * techMult(s, id, 'arms');
 }
@@ -590,6 +622,7 @@ function setController(s: State, world: World, p: number, by: string) {
   const prev = pr.controller;
   dropGuard(s, p, 0.2);
   pr.controller = by;
+  pr.heldSince = s.month;
   if (pr.owner === null) {
     // 开拓蛮荒：直接成为属地
     pr.owner = by; pr.core = false; pr.ownedSince = s.month; pr.garrison = 0;
@@ -605,7 +638,7 @@ function setController(s: State, world: World, p: number, by: string) {
   const bs = battleState(s, world.provs[p].id);
   if ((bs === 'past' || bs === 'due') && !s.battlesSeen.includes(p) && prev && pr.owner !== null) {
     s.battlesSeen.push(p);
-    (s.chronicle ??= []).push({ prov: p, month: s.month, by: pr.controller ?? by });
+    (s.chronicle ??= []).push({ prov: p, month: s.month, by: pr.controller ?? by, from: prev });
     s.events.push({ id: s.nextId++, kind: 'battle', prov: p });
     if (pr.controller === s.player) achNote(s, 'battles');
   }
@@ -654,7 +687,8 @@ function stepAttacks(s: State, world: World) {
     // 兵力优势越大推进越快，六倍封顶：大军压境时城邑应声而下
     const pr8 = (0.0055 * Math.pow(Math.max(0, Math.min(r, MAX_RATIO)), 0.8)) / terrainMul(world, a.target)
       * attackMult(s, a.by)
-      * (pr.controller === s.player && a.by !== s.player ? graceMult(s) : 1);
+      * (pr.controller === s.player && a.by !== s.player ? graceMult(s) : 1)
+      * curbMult(s, a.by, pr.controller);
     // 兵力远逊守军时，攻势被逐步压回
     const o = opp.get(a);
     if (o !== undefined) {
@@ -1180,6 +1214,7 @@ function monthly(s: State, world: World) {
   s.truces = s.truces.filter((t) => t.until > s.month);
   s.claims = s.claims.filter((c) => s.month - c.ready < 120 && s.provs[c.prov].owner !== c.by);
   revolts(s, world);
+  defections(s, world);
   coalitions(s, world);
   checkEnd(s, world);
 }
@@ -1191,13 +1226,21 @@ function revolts(s: State, world: World) {
     if (rand(s) > 0.08) continue;
     const cand = s.provs.map((p, i) => [p, i] as const).filter(([p]) => p.owner === id && p.controller === id && !p.core);
     if (!cand.length) continue;
-    const [p, i] = cand[Math.floor(rand(s) * cand.length)];
-    dropGuard(s, i, 1);
-    p.owner = null; p.controller = null; p.core = false; p.garrison = wildGarrison(world, i, p.dev);
-    s.attacks = s.attacks.filter((a) => a.target !== i || a.by !== id);
+    const [, i] = cand[Math.floor(rand(s) * cand.length)];
+    breakAway(s, world, i);
     log(s, `${provName(world, i)}民变，脱离${n.full}的统治。`, id === s.player ? 'bad' : 'info');
-    s.mapVersion++;
   }
+}
+
+/** 一城脱离原主，成为无主之地（有守军）。原主若一城不剩即亡。 */
+export function breakAway(s: State, world: World, i: number) {
+  const p = s.provs[i];
+  const id = p.owner;
+  dropGuard(s, i, 1);
+  p.prev = id ?? p.prev; p.owner = null; p.controller = null; p.core = false; p.garrison = wildGarrison(world, i, p.dev);
+  s.attacks = s.attacks.filter((a) => a.target !== i || a.by !== id);
+  s.mapVersion++;
+  if (id && s.nations[id]?.alive && !s.provs.some((x) => x.owner === id || x.controller === id)) destroy(s, id, `${s.nations[id].full}已亡`);
 }
 
 export const COALITION_FORM = 50;

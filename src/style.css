@@ -441,3 +441,8 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .ach-new p { margin: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .ach-new span { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-md); }
 .ach-new i { font-style: normal; width: 22px; height: 22px; display: grid; place-items: center; border-radius: var(--r-sm); background: var(--accent); color: var(--c-on-accent); font: 700 var(--fs-sm) var(--serif); }
+
+/* 本局与史实分开写 */
+.game-line b, .hist-line b, blockquote.battle > b:first-child { display: inline-block; margin-right: 8px; padding: 0 6px; border-radius: var(--r-sm); font-size: var(--fs-xs); font-weight: 600; vertical-align: 1px; }
+.game-line b { background: var(--accent); color: var(--c-on-accent); }
+.hist-line b, blockquote.battle > b:first-child { border: 1px solid var(--line); color: var(--muted); }

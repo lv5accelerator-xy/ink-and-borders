@@ -3,7 +3,7 @@ import { histAnnals, verdict } from '../src/annals';
 import { HISTORY, runHistory, resolveHistory } from '../src/history';
 import { describe, expect, test } from 'vitest';
 import { buildWorld } from '../src/world';
-import { newGame, step, applyPeace, joinWar, refuseCall, TICKS_PER_MONTH, realmShare, reinforce, recallGuard, launchAttack, rivalsOf, guardCap, troopCap, troopRegen, graceMult, STALL_TICKS, CREEP_TICKS, defenseOf, guardTotal, traitOf, attackMult, lootOf, momentumOf, continueConquest, remainingRivals, declareWar, inviteAlly, goalProgress, ultimatumTarget, cedeProv, truceUntil, returnCity, atWar, hasClaim, lendJingTerms, lendJing, sphereBlocks, cessionPlan, monthlyIncome, wouldSplit, coalitionThreat, sideOf, upgradeTech, techCost, TECH_MAX, type State } from '../src/sim';
+import { newGame, step, applyPeace, joinWar, refuseCall, TICKS_PER_MONTH, realmShare, reinforce, recallGuard, launchAttack, rivalsOf, guardCap, troopCap, troopRegen, graceMult, STALL_TICKS, CREEP_TICKS, defenseOf, guardTotal, traitOf, attackMult, lootOf, momentumOf, continueConquest, remainingRivals, declareWar, inviteAlly, goalProgress, ultimatumTarget, cedeProv, truceUntil, returnCity, curbMult, DEFECT_MONTHS, atWar, hasClaim, lendJingTerms, lendJing, sphereBlocks, cessionPlan, monthlyIncome, wouldSplit, coalitionThreat, sideOf, upgradeTech, techCost, TECH_MAX, type State } from '../src/sim';
 import { runAI } from '../src/ai';
 import { SCENARIOS, NATIONS, setScenario, battleYear, playableOf } from '../src/scenario';
 import { battleState } from '../src/sim';
@@ -1043,6 +1043,55 @@ describe('surrender events pay the side that receives them', () => {
       if (ev && ev.kind === 'history') resolveHistory(s, w, ev.key, ev.data, true);
       expect(s.nations.shu.troops).toBeGreaterThan(troopCap(s, w, 'shu') * 0.19);
       expect(s.nations.shu.gold).toBe(gold + 100);
+    } finally { setScenario('warring'); }
+  });
+});
+
+describe('隋末 and 赤壁 balance', () => {
+  test('cities held from a crumbling 隋 come over after three months', () => {
+    setScenario('suimo');
+    try {
+      const w = buildWorld();
+      const s = newGame(w, 'tang', 'normal', 5);
+      const p = w.byId.get('huoyi')!;
+      s.provs[p].controller = 'tang'; s.provs[p].heldSince = s.month;
+      for (let i = 0; i < DEFECT_MONTHS * TICKS_PER_MONTH + 2; i++) { step(s, w); s.events = []; }
+      expect(s.provs[p].owner).toBe('tang');
+    } finally { setScenario('warring'); }
+  });
+
+  test('西取关中 gives 唐 claims on the 关中 road', () => {
+    setScenario('suimo');
+    try {
+      const w = buildWorld();
+      const s = newGame(w, 'tang', 'normal', 5);
+      s.month = 3;
+      runHistory(s, w);
+      const ev = s.events.find((e) => e.kind === 'history' && e.key === 'guanzhong');
+      expect(ev && ev.kind === 'history' && ev.ask).toBe(true);
+      if (ev && ev.kind === 'history') resolveHistory(s, w, ev.key, ev.data, true);
+      expect(hasClaim(s, 'tang', w.byId.get('daxing')!)).toBe(true);
+    } finally { setScenario('warring'); }
+  });
+
+  test('曹操 is held back until 火烧赤壁, and 南征四郡 waits for it', () => {
+    setScenario('sanguo');
+    try {
+      const w = buildWorld();
+      const s = newGame(w, 'wu', 'normal', 5);
+      expect(curbMult(s, 'wei', 'shu')).toBeLessThan(0.5);
+      expect(curbMult(s, 'wei', 'yi')).toBe(1);
+      s.month = 11;
+      runHistory(s, w);
+      expect(s.scripted?.chibi).toBe(11);
+      expect(curbMult(s, 'wei', 'shu')).toBe(1);
+      expect(s.attacks.some((a) => a.by === 'wei' && ['wu', 'shu'].includes(s.provs[a.target].owner ?? ''))).toBe(false);
+      const s2 = newGame(w, 'wu', 'normal', 5);
+      s2.month = 11; s2.scripted = { chibi: undefined as any };
+      delete s2.scripted.chibi;
+      // 赤壁之战还在打、火烧赤壁还没发生：不南征
+      const south = HISTORY.find((h) => h.key === 'southFour')!;
+      expect(south.ready(s2, w)).toBe(false);
     } finally { setScenario('warring'); }
   });
 });

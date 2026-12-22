@@ -185,6 +185,8 @@ export const SANGUO: ScenarioDef = {
   alliances: [['wu', 'shu']],
   // 荆南四郡是刘备的：孙刘结盟期间东吴不抢，留给刘备南征
   spheres: [{ who: 'wu', target: 'jingnan', whileAlly: 'shu' }],
+  // 赤壁之前：北军不习水战、疫病流行，曹军攻孙刘推进大减，好让刘备撑到赤壁
+  curbs: [{ by: 'wei', vs: ['wu', 'shu'], mult: 0.35, playerMult: 0.75, until: 'chibi' }],
 };
 
 /** 借荆州：南郡三城与荆南四郡 */

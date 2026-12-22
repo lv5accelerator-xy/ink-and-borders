@@ -1,10 +1,11 @@
 // 剧本历史事件：到了史实年份、形势也对得上时触发一次。
 // 由 who 一方决定；你执掌 who 时会先问你，电脑执掌时照史实（或按 aiYes）办。
 import type { World } from './world';
+import { SEEDS } from './scenario';
 import {
   type State, allied, atWar, warBetween, sideOf, joinWar, makeAlliance, breakAlliance, addOpinion,
   hasClaim, log, provName, troopCap, cessionPlan, lendJing, lendJingTerms, refuseLendJing,
-  techLevel, transferProvs, TECH_MAX, type TechId, declareWar, truceUntil, annal, achNote,
+  techLevel, transferProvs, TECH_MAX, type TechId, declareWar, truceUntil, annal, achNote, breakAway,
 } from './sim';
 
 export interface HistData { provs: number[]; claims: number[] }
@@ -40,6 +41,14 @@ export interface HistDef {
   no?(s: State, w: World, d: HistData): void;
 }
 
+/** 西取关中一线：霍邑、河东到长安。 */
+const GUANZHONG = ['huoyi', 'linfen', 'jiangjun', 'hedong', 'pingyi', 'daxing', 'fufeng'];
+let idCache: { seeds: unknown; map: Map<string, number> } | null = null;
+/** 按城邑 id 找序号（不依赖 World，存档里只有 State）。 */
+const byIdOf = (_s: State, id: string) => {
+  if (!idCache || idCache.seeds !== SEEDS) idCache = { seeds: SEEDS, map: new Map(SEEDS.map((r, i) => [r[0], i])) };
+  return idCache.map.get(id) ?? -1;
+};
 const alive = (s: State, ...ids: string[]) => ids.every((id) => s.nations[id]?.alive);
 const addTroops = (s: State, w: World, id: string, frac: number) => {
   const n = s.nations[id];
@@ -198,8 +207,29 @@ export const HISTORY: HistDef[] = [
     no: (s) => refuseLendJing(s),
   },
   {
-    key: 'southFour', scenario: 'sanguo', from: 11, until: 30, who: 'shu', notify: [], need: ['shu', 'jingnan'],
-    ready: (s) => canStrike(s, 'shu', 'jingnan'),
+    key: 'chibi', scenario: 'sanguo', from: 10, until: 16, who: 'wu', notify: ['wei', 'shu'], need: ['wei'],
+    ready: (s) => alive(s, 'wei') && (atWar(s, 'wei', 'wu') || atWar(s, 'wei', 'shu')),
+    title: '火烧赤壁',
+    ask: '',
+    told: '周瑜、黄盖以火船破曹军于赤壁，曹操北还。',
+    yesLabel: '', noLabel: '',
+    hint: '曹操兵力 -4 成、稳定 -15，攻打孙刘的攻势全部撤回，占去的孙刘城邑归还原主；此前曹军攻孙刘推进大减，从此恢复。孙权、刘备稳定 +5，刘备兵力回满一成半。',
+    yes: (s, w) => {
+      addTroops(s, w, 'wei', -0.4); s.nations.wei.stability -= 15;
+      const allies = ['wu', 'shu'];
+      s.attacks = s.attacks.filter((a) => !(a.by === 'wei' && allies.includes(s.provs[a.target].owner ?? '')));
+      const back = s.provs.flatMap((p, i) => (p.controller === 'wei' && allies.includes(p.owner ?? '') ? [i] : []));
+      for (const i of back) { const p = s.provs[i]; p.controller = p.owner; p.heldSince = s.month; }
+      for (const id of allies) if (alive(s, id)) s.nations[id].stability += 5;
+      if (alive(s, 'shu')) addTroops(s, w, 'shu', 0.15);
+      s.mapVersion++;
+      log(s, `孙刘联军火攻赤壁，曹军大败北还${back.length ? `，${names(w, back)}复归孙刘` : ''}。`, 'war');
+    },
+  },
+  {
+    key: 'southFour', scenario: 'sanguo', from: 11, until: 36, who: 'shu', notify: [], need: ['shu', 'jingnan'],
+    // 赤壁之战打完（曹军北还）才南征
+    ready: (s) => canStrike(s, 'shu', 'jingnan') && ((s.scripted?.chibi ?? -1) >= 0 || !atWar(s, 'shu', 'wei')),
     terms: (s) => ({ provs: [], claims: owned(s, 'jingnan') }),
     title: '南征四郡',
     ask: '赤壁战后，诸葛亮劝你南征武陵、长沙、桂阳、零陵四郡。四郡太守势单力孤，多有降意。',
@@ -264,16 +294,47 @@ export const HISTORY: HistDef[] = [
   },
   // ---------- 隋末群雄（617年起） ----------
   {
+    key: 'guanzhong', scenario: 'suimo', from: 3, until: 12, who: 'tang', notify: ['sui'], need: ['tang', 'sui'],
+    ready: (s) => alive(s, 'tang', 'sui') && GUANZHONG.some((id) => s.provs[byIdOf(s, id)]?.owner === 'sui'),
+    terms: (s) => ({ provs: [], claims: GUANZHONG.map((id) => byIdOf(s, id)).filter((p) => p >= 0 && s.provs[p].owner === 'sui') }),
+    title: '西取关中',
+    ask: '李渊起兵晋阳，裴寂、刘文静劝你西取关中：长安空虚，关中群盗与平阳公主的娘子军都愿来会，据长安便可号令天下。',
+    told: '李渊挥师西进，关中豪杰纷纷来投，直指长安。',
+    yesLabel: '西取关中', noLabel: '固守太原',
+    hint: '西取：得霍邑、河东到长安一线隋室州郡的宣称；关中豪杰来投，兵力回满三成半；隋室稳定 -10。固守：稳定 +5。',
+    yes: (s, w, d) => {
+      claimAll(s, 'tang', d.claims);
+      addTroops(s, w, 'tang', 0.35); s.nations.sui.stability -= 10;
+      if (!atWar(s, 'tang', 'sui') && canStrike(s, 'tang', 'sui')) declareWar(s, w, 'tang', 'sui');
+      log(s, '李渊西取关中，关中群盗、娘子军纷纷来会。', 'war');
+    },
+    no: (s) => { s.nations.tang.stability += 5; log(s, '李渊固守太原，暂不西进。', 'info'); },
+  },
+  {
     key: 'jiangdu', scenario: 'suimo', from: 14, until: 24, who: 'sui', notify: ['tang', 'wagang', 'xia'],
     ready: (s) => alive(s, 'sui'),
     title: '江都之变',
     ask: '炀帝困居江都，骁果军思归。宇文化及等人密谋作乱。',
     told: '宇文化及弑炀帝于江都，隋室分崩。',
     yesLabel: '', noLabel: '',
-    hint: '隋室稳定 -30，兵力 -2 成。',
+    hint: '隋室稳定 -30，兵力 -3 成半；离东都三程以外、或与东都不相连的隋室州郡各自为政，脱离隋室成为无主之地（史实模式下州郡去向照史实进程）。',
     yes: (s, w) => {
-      s.nations.sui.stability -= 30; addTroops(s, w, 'sui', -0.2);
-      log(s, '江都之变：宇文化及弑炀帝，隋室群龙无首。', 'war');
+      s.nations.sui.stability -= 30; addTroops(s, w, 'sui', -0.35);
+      let lost: number[] = [];
+      if (!s.historical) {
+        const own = owned(s, 'sui');
+        const cap = s.nations.sui.capital;
+        const start = s.provs[cap].owner === 'sui' ? cap : own[0];
+        const dist = new Map<number, number>([[start, 0]]);
+        for (let q = [start]; q.length;) {
+          const next: number[] = [];
+          for (const p of q) for (const nb of w.provs[p].neighbors) if (s.provs[nb].owner === 'sui' && !dist.has(nb)) { dist.set(nb, dist.get(p)! + 1); next.push(nb); }
+          q = next;
+        }
+        lost = own.filter((p) => p !== start && (dist.get(p) ?? 99) > 3);
+        for (const p of lost) breakAway(s, w, p);
+      }
+      log(s, `江都之变：宇文化及弑炀帝，隋室群龙无首${lost.length ? `，${lost.length} 座州郡各自为政` : ''}。`, 'war');
     },
   },
   {

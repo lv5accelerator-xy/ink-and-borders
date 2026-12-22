@@ -60,6 +60,8 @@ export interface ScenarioDef {
   alliances: [string, string][];
   /** 势力范围：电脑执掌的 who 与 whileAlly 结盟期间，不对 target 用兵（如孙刘联盟时东吴不取荆南） */
   spheres?: { who: string; target: string; whileAlly: string }[];
+  /** by 攻打 vs 诸国的推进打折，直到史事 until 发生（如赤壁之前北军不习水战）。 */
+  curbs?: { by: string; vs: string[]; mult: number; playerMult: number; until: string }[];
 }
 
 export const SCENARIOS: ScenarioDef[] = [WARRING, CHUHAN, SANGUO, SUIMO];

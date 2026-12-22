@@ -632,14 +632,23 @@ export class UI {
   }
 
   /** 史册：触发过的经典战役，按时间先后。 */
+  /** 经典战役：本局的实际结果与史实分开写。 */
+  private battleLines(s: State, prov: number, month: number, by: string, from: string | null) {
+    const g = this.host.world.provs[prov];
+    const who = by && s.nations[by] ? s.nations[by].full : '';
+    const was = from && s.nations[from] && from !== by ? `从${s.nations[from].full}手中` : '';
+    const mine = who ? `${month >= 0 ? `${dateLabel(month)}，` : ''}${who}${was}攻占${g.name}。` : `${g.name}易手。`;
+    return `<p class="game-line"><b>本局</b>${esc(mine)}</p><blockquote class="battle"><b>史实</b>${esc(BATTLES[g.id] ?? '')}</blockquote>`;
+  }
+
   private showChronicle(s: State) {
     const w = this.host.world;
-    const rows = (s.chronicle ?? s.battlesSeen.map((p) => ({ prov: p, month: -1, by: s.provs[p].controller ?? '' })));
+    const rows: { prov: number; month: number; by: string; from?: string | null }[] = (s.chronicle ?? s.battlesSeen.map((p) => ({ prov: p, month: -1, by: s.provs[p].controller ?? '' })));
     const items = rows.map((r) => {
       const g = w.provs[r.prov];
       const text = BATTLES[g.id] ?? '';
       const [title] = text.split('（');
-      return `<li><div class="row"><b>${esc(title)}</b><small class="muted">${r.month >= 0 ? `${dateLabel(r.month)} · ` : ''}${r.by && s.nations[r.by] ? `${nm(s, r.by)}据有` : ''}${esc(g.name)}</small></div><p>${esc(text)}</p></li>`;
+      return `<li><div class="row"><b>${esc(title)}</b><small class="muted">${esc(g.name)}</small></div>${this.battleLines(s, r.prov, r.month, r.by, r.from ?? null)}</li>`;
     }).join('');
     const total = Object.keys(BATTLES).length;
     const hist = historySeen(s);
@@ -647,7 +656,7 @@ export class UI {
     this.modal.innerHTML = `<div class="dialog chronicle"><h2>史册</h2><p class="muted small">本局已见 ${rows.length} / ${total} 处经典战役。攻下古战场所在城邑，或到了战役年份在那里交战易手，就会记入史册。</p>
       ${items ? `<ol>${items}</ol>` : '<p>还没有记入史册的战役。</p>'}
       <h3>史事</h3><p class="muted small">本局已发生 ${hist.length} / ${historyTotal(s.scenario)} 件史事。到了史实年份、形势也对得上时才会发生。</p>
-      ${hist.length ? `<ol>${hist.map((h) => `<li><div class="row"><b>${esc(h.def.title)}</b><small class="muted">${dateLabel(h.month)}${h.declined ? ' · 未照史实' : ''}</small></div><p>${esc(h.declined ? h.def.ask : h.def.told)}</p></li>`).join('')}</ol>` : '<p>还没有发生史事。</p>'}
+      ${hist.length ? `<ol>${hist.map((h) => `<li><div class="row"><b>${esc(h.def.title)}</b><small class="muted">${dateLabel(h.month)}${h.declined ? ' · 未照史实' : ''}</small></div><p class="hist-line"><b>史实</b>${esc(h.def.told)}</p>${h.declined ? `<p class="game-line"><b>本局</b>没有照史实办${h.def.noLabel ? `，选了“${esc(h.def.noLabel)}”` : ''}。</p>` : ''}</li>`).join('')}</ol>` : '<p>还没有发生史事。</p>'}
       <div class="actions"><button class="btn" data-a="menu-back">返回菜单</button><button class="btn primary" data-a="close-modal">好</button></div></div>`;
   }
 
@@ -803,7 +812,8 @@ export class UI {
       case 'battle': {
         const g = w.provs[e.prov];
         const pr = s.provs[e.prov];
-        body = `<h2>⚔ ${battleState(s, g.id) === 'past' ? '古战场 · ' : ''}${esc(g.name)}易手</h2><p>${nameOf(s, pr.controller)}攻占${esc(g.name)}。</p><blockquote class="battle">${esc(BATTLES[g.id] ?? '')}</blockquote>`;
+        const rec = [...(s.chronicle ?? [])].reverse().find((r) => r.prov === e.prov);
+        body = `<h2>⚔ ${battleState(s, g.id) === 'past' ? '古战场 · ' : ''}${esc(g.name)}易手</h2>${this.battleLines(s, e.prov, rec?.month ?? s.month, pr.controller ?? '', rec?.from ?? null)}`;
         actions = `<button class="btn" data-a="ev-goto" data-id="${e.prov}">看看</button><button class="btn primary" data-a="ev-ok">知道了</button>`; break;
       }
       case 'goal': {
@@ -828,7 +838,7 @@ export class UI {
           body = `<h2>${esc(def.title)}</h2>${when}<p>${esc(def.ask)}</p>${extra}<p class="muted">${esc(def.hint)}</p>`;
           actions = `<button class="btn" data-a="ev-no">${esc(def.noLabel)}</button><button class="btn primary" data-a="ev-yes">${esc(def.yesLabel)}</button>`;
         } else {
-          body = `<h2>${esc(def.title)}</h2>${when}<p>${esc(def.told)}</p>${extra}<p class="muted">${esc(def.hint)}</p>`;
+          body = `<h2>${esc(def.title)}</h2>${when}<p class="hist-line"><b>史实</b>${esc(def.told)}</p><p class="game-line"><b>本局</b>${esc(def.hint)}</p>${extra}`;
           actions = `<button class="btn primary" data-a="ev-ok">好</button>`;
         }
         break;
