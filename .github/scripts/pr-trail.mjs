@@ -24,7 +24,8 @@ for (const title of ["改了什么", "执行者", "测试", "未验证"]) {
 
 const human = /^人工/.test(section("执行者"));
 if (!human) {
-  const range = `${process.env.BASE_SHA}..${process.env.HEAD_SHA}`;
+  // 和目标分支的最新位置比，分支合并过新的 main 时不会把别人的提交算进来
+  const range = `origin/${process.env.BASE_REF}..${process.env.HEAD_SHA}`;
   const out = execFileSync("git", ["log", "--no-merges", "--format=%h%x1f%s%x1f%B%x1e", range], { encoding: "utf8" });
   for (const record of out.split("\x1e")) {
     const [sha, subject, message] = record.trim().split("\x1f");
