@@ -37,6 +37,7 @@ export interface Trait {
   income?: number;     // 收入倍数
   cap?: number;        // 兵力上限倍数
   regen?: number;      // 兵力回复倍数
+  naval?: number;      // 水军：渡江、渡河、渡海进攻时的推进倍数（无此项则受隔水之苦）
 }
 
 // [id, 名称, 经度, 纬度, 归属（null 为蛮荒）, 发展度]
@@ -62,6 +63,8 @@ export interface ScenarioDef {
   spheres?: { who: string; target: string; whileAlly: string }[];
   /** by 攻打 vs 诸国的推进打折，直到史事 until 发生（如赤壁之前北军不习水战）。 */
   curbs?: { by: string; vs: string[]; mult: number; playerMult: number; until: string }[];
+  /** 天险关隘：城邑 id → 关名。守备另加三成。 */
+  passes?: Record<string, string>;
 }
 
 export const SCENARIOS: ScenarioDef[] = [WARRING, CHUHAN, SANGUO, SUIMO];

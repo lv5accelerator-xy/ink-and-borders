@@ -2,7 +2,7 @@
 import { GOALS, rewardText, type GoalDef, type Reward } from './goals';
 import { JING_PROVS } from './scenarios/sanguo';
 import { BATTLES, INITIAL_ALLIANCES, INITIAL_INFAMY, INITIAL_WARS, NATIONS, OPINIONS, SCENARIO, SEEDS, START_YEAR, END_YEAR, TRAITS, battleYear, yearLabel, type Personality } from './scenario';
-import type { World } from './world';
+import { waterBetween, type World } from './world';
 import { runHistory } from './history';
 import { runTimeline } from './timeline';
 
@@ -233,12 +233,12 @@ export function aiBonus(s: State, id: string) {
 /** 国策修正，无国策时为中性值。电脑执掌时效果减半，免得其他国家开局就被压垮。 */
 export function traitOf(s: State | null, id: string) {
   const t = TRAITS[id];
-  if (!t) return { name: '', lines: [] as string[], attack: 1, infamy: 1, coreMonths: CORE_MONTHS, allyWill: 0, defense: 1, income: 1, cap: 1, regen: 1 };
-  const full = { ...t, income: t.income ?? 1, cap: t.cap ?? 1, regen: t.regen ?? 1 };
+  if (!t) return { name: '', lines: [] as string[], attack: 1, infamy: 1, coreMonths: CORE_MONTHS, allyWill: 0, defense: 1, income: 1, cap: 1, regen: 1, naval: 0 };
+  const full = { ...t, income: t.income ?? 1, cap: t.cap ?? 1, regen: t.regen ?? 1, naval: t.naval ?? 0 };
   if (!s || id === s.player) return full;
   const half = (v: number) => 1 + (v - 1) / 2;
   return { ...full, attack: half(full.attack), infamy: half(full.infamy), coreMonths: Math.round((full.coreMonths + CORE_MONTHS) / 2), allyWill: full.allyWill / 2, defense: half(full.defense),
-    income: half(full.income), cap: half(full.cap), regen: half(full.regen) };
+    income: half(full.income), cap: half(full.cap), regen: half(full.regen), naval: full.naval ? half(full.naval) : 0 };
 }
 
 /** 势如破竹：两个月内每攻破一座敌城叠一层，每层攻城推进快 15%，最多三层。 */
@@ -437,10 +437,34 @@ export function neighbors(s: State, world: World, a: string): Set<string | null>
 
 export function terrainMul(world: World, p: number) { return 1 + world.provs[p].rough * 1.1; }
 
+/** 天险关隘的守备倍数。 */
+export const PASS_MULT = 1.3;
+export function passOf(world: World, p: number): string | null { return SCENARIO.passes?.[world.provs[p].id] ?? null; }
+
+/** 隔水进攻：大江大河、海峡推进慢四成，一般河流慢两成；有水军的势力反而更快。 */
+export const WATER_MULT: Record<number, number> = { 1: 0.6, 2: 0.8 };
+/** 攻方从自家控制的哪种地界进攻 p：0 有陆路，1 只能渡大江大河或海，2 只能渡河。 */
+export function crossingOf(s: State, world: World, by: string, p: number) {
+  let best = 9;
+  for (const n of world.provs[p].neighbors) {
+    if (s.provs[n].controller !== by) continue;
+    best = Math.min(best, waterBetween(world, n, p));
+    if (best === 0) return 0;
+  }
+  return best === 9 ? 0 : best;
+}
+export function crossingMult(s: State, world: World, by: string, p: number) {
+  const w = crossingOf(s, world, by, p);
+  if (!w) return 1;
+  const nv = traitOf(s, by).naval;
+  return nv ? nv : WATER_MULT[w];
+}
+
 /** 某省当前的守备力量（不含攻方）。 */
 export function defenseOf(s: State, world: World, p: number): number {
   const pr = s.provs[p];
-  const tm = terrainMul(world, p) * (pr.fort ? 1.75 : 1) * (pr.controller && s.nations[pr.controller].capital === p ? 1.25 : 1);
+  const tm = terrainMul(world, p) * (pr.fort ? 1.75 : 1) * (pr.controller && s.nations[pr.controller].capital === p ? 1.25 : 1)
+    * (passOf(world, p) ? PASS_MULT : 1);
   if (!pr.controller) return pr.garrison * tm;
   const d = s.nations[pr.controller];
   const cells = Math.max(1, controlledCells(s, world, d.id));
@@ -688,7 +712,8 @@ function stepAttacks(s: State, world: World) {
     const pr8 = (0.0055 * Math.pow(Math.max(0, Math.min(r, MAX_RATIO)), 0.8)) / terrainMul(world, a.target)
       * attackMult(s, a.by)
       * (pr.controller === s.player && a.by !== s.player ? graceMult(s) : 1)
-      * curbMult(s, a.by, pr.controller);
+      * curbMult(s, a.by, pr.controller)
+      * crossingMult(s, world, a.by, a.target);
     // 兵力远逊守军时，攻势被逐步压回
     const o = opp.get(a);
     if (o !== undefined) {

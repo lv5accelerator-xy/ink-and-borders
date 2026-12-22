@@ -1095,3 +1095,45 @@ describe('隋末 and 赤壁 balance', () => {
     } finally { setScenario('warring'); }
   });
 });
+
+describe('terrain: passes, river crossings and navies', () => {
+  test('every scenario map is whole: no orphan pieces, every city owns land', () => {
+    for (const sc of SCENARIOS) {
+      setScenario(sc.id);
+      const w = buildWorld();
+      for (const p of w.provs) expect(p.cells.length, `${sc.id}:${p.id}`).toBeGreaterThan(20);
+    }
+    setScenario('warring');
+  });
+
+  test('crossing the Yangtze is slow unless you have a navy; passes are hard to take', async () => {
+    const { waterBetween } = await import('../src/world');
+    const { crossingMult, passOf, PASS_MULT, WATER_MULT } = await import('../src/sim');
+    const scn = await import('../src/scenario');
+    setScenario('sanguo');
+    const SCENARIO = scn.SCENARIO;
+    const w = buildWorld();
+    const jl = w.byId.get('jiangling')!, wl = w.byId.get('wuling')!;
+    expect(waterBetween(w, jl, wl)).toBe(1);
+    // 曹操攻武陵：只能从江陵渡江，推进慢四成
+    const asWei = newGame(w, 'wei', 'normal', 1);
+    asWei.provs[wl].controller = 'jingnan';
+    for (const n of w.provs[wl].neighbors) if (n !== jl && waterBetween(w, n, wl) === 0) asWei.provs[n].controller = 'jingnan';
+    asWei.provs[jl].controller = 'wei';
+    expect(crossingMult(asWei, w, 'wei', wl)).toBe(WATER_MULT[1]);
+    // 孙权有水军：渡江反而更快
+    const asWu = newGame(w, 'wu', 'normal', 1);
+    for (const n of w.provs[wl].neighbors) asWu.provs[n].controller = n === jl ? 'wu' : 'jingnan';
+    expect(crossingMult(asWu, w, 'wu', wl)).toBeGreaterThan(1);
+    // 剑阁：天险守备另加三成
+    const jm = w.byId.get('jiameng')!;
+    expect(passOf(w, jm)).toBe('剑阁');
+    const d1 = defenseOf(asWei, w, jm);
+    const saved = SCENARIO.passes!.jiameng;
+    delete SCENARIO.passes!.jiameng;
+    const d0 = defenseOf(asWei, w, jm);
+    SCENARIO.passes!.jiameng = saved;
+    expect(d1 / d0).toBeCloseTo(PASS_MULT, 5);
+    setScenario('warring');
+  });
+});

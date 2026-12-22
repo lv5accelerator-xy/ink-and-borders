@@ -35,6 +35,7 @@ export const CHUHAN: ScenarioDef = {
     { id: 'linjiang', name: '临', full: '临江国', color: '#9b6b9b', capital: 'jiangling', ai: 'cau', minor: true, blurb: '' },
     { id: 'nanyue', name: '越', full: '南越', color: '#5e8c5a', capital: 'panyu', ai: 'cau', minor: true, blurb: '' },
   ],
+  passes: { xingyang: '成皋', shang: '武关', jiameng: '葭萌关', wu_: '巫关', chencang: '散关', jingxing: '井陉关', yanmen: '句注塞', lingzhi: '卢龙塞', nanzheng: '阳平关' },
   traits: {
     han: {
       name: '约法三章',
@@ -127,13 +128,13 @@ export const CHUHAN: ScenarioDef = {
     ['bodao', '僰道', 104.6, 28.77, 'han', 2],
     ['wu_', '巫', 109.9, 31.07, 'han', 2],
     // 三秦
-    ['feiqiu', '废丘', 108.2, 34.3, 'yong', 6],
+    ['feiqiu', '废丘', 108.45, 34.3, 'yong', 6],
     ['chencang', '陈仓', 107.15, 34.37, 'yong', 3],
     ['gui', '上邽', 105.7, 34.58, 'yong', 2],
     ['longxi', '陇西', 103.9, 35.4, 'yong', 3],
-    ['beidi', '北地', 107.6, 35.8, 'yong', 3],
+    ['beidi', '北地', 107.9, 35.55, 'yong', 3],
     ['yueyang', '栎阳', 109.2, 34.65, 'sai', 6],
-    ['shang', '商', 110.0, 33.85, 'sai', 2],
+    ['shang', '商', 110.33, 33.7, 'sai', 2],
     ['gaonu', '高奴', 109.45, 36.6, 'di', 4],
     ['fushi', '肤施', 109.75, 38.2, 'di', 2],
     // 西魏、殷、河南、韩
@@ -142,7 +143,7 @@ export const CHUHAN: ScenarioDef = {
     ['jinyang', '晋阳', 112.55, 37.87, 'wei', 4],
     ['shangdang', '上党', 113.1, 36.2, 'wei', 3],
     ['zhaoge', '朝歌', 114.2, 35.6, 'yin', 5],
-    ['huai', '怀', 113.0, 35.1, 'yin', 3],
+    ['huai', '怀', 113.3, 35.05, 'yin', 3],
     ['luoyang', '洛阳', 112.62, 34.72, 'henan', 7],
     ['xingyang', '荥阳', 113.4, 34.8, 'henan', 4],
     ['yangdi', '阳翟', 113.45, 34.15, 'hann', 6],
@@ -158,7 +159,7 @@ export const CHUHAN: ScenarioDef = {
     ['tao', '定陶', 115.55, 35.07, 'chu', 4],
     ['chen', '陈', 114.88, 33.73, 'chu', 5],
     ['shangcai', '上蔡', 114.26, 33.26, 'chu', 3],
-    ['gaixia', '垓下', 117.6, 33.3, 'chu', 2],
+    ['gaixia', '垓下', 117.45, 33.35, 'chu', 2],
     ['tan', '郯', 118.35, 34.62, 'chu', 3],
     ['huaiyin', '淮阴', 119.0, 33.5, 'chu', 3],
     ['guangling', '广陵', 119.42, 32.4, 'chu', 4],
@@ -179,7 +180,7 @@ export const CHUHAN: ScenarioDef = {
     ['lingling', '零陵', 111.6, 26.2, 'linjiang', 2],
     // 齐
     ['linzi', '临淄', 118.3, 36.85, 'qi', 9],
-    ['jimo', '即墨', 120.45, 36.39, 'qi', 5],
+    ['jimo', '即墨', 119.95, 36.75, 'qi', 5],
     ['gaomi', '高密', 119.6, 36.2, 'qi', 3],
     ['boyang', '博阳', 117.1, 36.2, 'qi', 4],
     ['lixia', '历下', 117.0, 36.75, 'qi', 3],
@@ -189,12 +190,12 @@ export const CHUHAN: ScenarioDef = {
     // 赵
     ['xiangguo', '襄国', 114.5, 37.06, 'zhao', 7],
     ['handan', '邯郸', 114.48, 36.5, 'zhao', 5],
-    ['julu', '巨鹿', 115.1, 37.25, 'zhao', 3],
+    ['julu', '巨鹿', 115.03, 37.1, 'zhao', 3],
     ['jingxing', '井陉', 113.95, 38.05, 'zhao', 3],
     ['dongyuan', '东垣', 114.6, 38.15, 'zhao', 4],
     ['hejian', '河间', 116.1, 38.4, 'zhao', 3],
     ['dai', '代', 114.6, 39.84, 'zhao', 4],
-    ['yanmen', '雁门', 112.5, 39.4, 'zhao', 3],
+    ['yanmen', '雁门', 112.45, 39.9, 'zhao', 3],
     ['yunzhong', '云中', 111.65, 40.6, 'zhao', 2],
     // 燕
     ['ji', '蓟', 116.38, 39.9, 'yan', 8],

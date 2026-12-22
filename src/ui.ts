@@ -3,7 +3,7 @@ import { BATTLES, NATIONS, PLAYABLE, END_YEAR, SCENARIOS, battleYear, playableOf
 import {
   COST, RECRUIT_COST, graceLeft, remainingRivals, continueConquest, CLAIM_MONTHS, totalMonths, WIN_SHARE,
   type Building, type Difficulty, type PlayerEvent, type State, type War,
-  achNote, allianceAcceptance, allied, alliesOf, applyPeace, atWar, breakAlliance, build, buildCost, canAttack,
+  achNote, allianceAcceptance, allied, alliesOf, applyPeace, atWar, breakAlliance, build, buildCost, canAttack, crossingOf, passOf, PASS_MULT, WATER_MULT,
   battleState, currentYear, cessionPlan, wouldSplit, claimPending, dateLabel, declareWar, inviteAlly, cedeProv, goalProgress, coalitionThreat, returnCity, COALITION_FORM, COALITION_STRIKE, COALITION_BREAK, INFAMY_DECAY, TECH, TECH_IDS, TECH_MAX, techCost, techLevel, upgradeTech, type TechId, defenseOf, fabricateClaim, hasClaim, joinWar, launchAttack, makeAlliance,
   monthlyIncome, nameOf, overextension, peaceAcceptable, peaceCost, provinceCost, realmShare, recruit, refuseCall,
   retreat, sendGift, sideOf, troopCap, troopRegen, momentumOf, traitOf, MOMENTUM_STEP, TICKS_PER_MONTH, truceUntil, warScore, warsOf, reinforce, recallGuard, incomingAttacks, rivalsOf, guardCap, guardTotal,
@@ -491,7 +491,8 @@ export class UI {
       <button class="btn ghost tiny close" data-a="fold-right" title="收起面板，保持选中">▶</button><button class="btn ghost tiny close" data-a="close" title="取消选择">✕</button></div>
       <div class="ptags"><span>${owner ? owner.full : '蛮荒之地'}${owner && owner.capital === p ? ' · 都城' : ''}</span>
       ${occupied ? `<span class="tag bad">为${ctrl ? ctrl.full : '?'}所占</span>` : ''}
-      ${pr.owner && !pr.core ? '<span class="tag">新附</span>' : ''}</div>`);
+      ${pr.owner && !pr.core ? '<span class="tag">新附</span>' : ''}
+      ${passOf(w, p) ? `<span class="tag" title="天险关隘：守备另加${Math.round((PASS_MULT - 1) * 10)}成">天险 · ${esc(passOf(w, p)!)}</span>` : ''}</div>`);
     if (pr.owner === s.player) parts.push(traitLine(s, s.player));
     const blds = (['city', 'fort', 'market'] as Building[]).filter((b) => pr[b]).map((b) => ({ city: '城池', fort: '关隘', market: '市集' })[b]);
     parts.push(`<dl class="facts"><dt>发展</dt><dd>${pr.dev}</dd><dt>地形</dt><dd>${terrainName(g.rough)}</dd>
@@ -507,7 +508,16 @@ export class UI {
     // 军事
     const ca = canAttack(s, w, s.player, p);
     const mine = s.attacks.find((a) => a.by === s.player && a.target === p);
-    if (ca.ok) parts.push(`<button class="btn primary wide" data-a="attack" data-id="${p}">进攻 · 出兵 <span id="v-send2">${formatTroops(s.nations[s.player].troops * this.host.ratio)}</span></button>`);
+    if (ca.ok) {
+      const cw = crossingOf(s, w, s.player, p);
+      if (cw) {
+        const nv = traitOf(s, s.player).naval;
+        const what = cw === 1 ? '渡大江大河' : '渡河';
+        const eff = nv ? (nv > 1 ? `水军渡水，推进快${Math.round((nv - 1) * 10)}成` : '水军渡水，不受阻隔') : `推进慢${Math.round((1 - WATER_MULT[cw]) * 10)}成`;
+        parts.push(`<p class="muted small">${what}进攻：${eff}</p>`);
+      }
+      parts.push(`<button class="btn primary wide" data-a="attack" data-id="${p}">进攻 · 出兵 <span id="v-send2">${formatTroops(s.nations[s.player].troops * this.host.ratio)}</span></button>`);
+    }
     else if (!isMine || occupied) parts.push(`<p class="muted small">无法进攻：${ca.why}</p>`);
     if (mine) parts.push(`<button class="btn wide" data-a="retreat" data-id="${mine.id}">撤军</button>`);
     if (pr.controller === s.player) {
