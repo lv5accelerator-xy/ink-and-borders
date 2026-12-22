@@ -988,3 +988,61 @@ describe('achievements', () => {
 });
 
 function achNoteForTest(s: State) { s.ach = { ...(s.ach ?? {}), betray: true }; }
+
+describe('surrender events pay the side that receives them', () => {
+  test('李密降唐 hands 唐 the 瓦岗 army, extra troops and its cities', () => {
+    setScenario('suimo');
+    try {
+      const w = buildWorld();
+      const s = newGame(w, 'tang', 'normal', 5);
+      s.wars = s.wars.filter((x) => !(x.att.concat(x.def).includes('wagang') && x.att.concat(x.def).includes('tang')));
+      const cap0 = s.nations.wagang.capital;
+      const nb = w.provs[cap0].neighbors.find((x) => s.provs[x].owner !== 'wagang')!;
+      s.provs[nb].owner = 'tang'; s.provs[nb].controller = 'tang';
+      const mine = s.provs.flatMap((p, i) => (p.owner === 'wagang' ? [i] : []));
+      const keep = cessionPlan(s, w, ['tang'], ['wagang'], mine).take.map((t) => t.prov);
+      expect(keep.length).toBeGreaterThan(0);
+      for (const p of mine) if (!keep.slice(0, 3).includes(p)) { s.provs[p].owner = 'xia'; s.provs[p].controller = 'xia'; }
+      s.nations.wagang.troops = 4000;
+      const before = s.nations.tang.troops;
+      const cap = troopCap(s, w, 'tang');
+      s.month = 21;
+      runHistory(s, w);
+      expect(s.scripted?.liMi).toBe(21);
+      expect(s.nations.tang.troops - before).toBeGreaterThanOrEqual(Math.min(4000 + cap * 0.15, cap * 1.5 - before) - 1);
+      expect(s.provs.filter((p) => p.owner === 'wagang').length).toBe(0);
+      expect(s.nations.wagang.alive).toBe(false);
+    } finally { setScenario('warring'); }
+  });
+
+  test('南征四郡 brings one commandery over at once', () => {
+    setScenario('sanguo');
+    try {
+      const w = buildWorld();
+      const s = newGame(w, 'shu', 'normal', 5);
+      const before = s.provs.filter((p) => p.owner === 'shu').length;
+      s.month = 11;
+      runHistory(s, w);
+      const ev = s.events.find((e) => e.kind === 'history' && e.key === 'southFour');
+      if (ev && ev.kind === 'history') resolveHistory(s, w, ev.key, ev.data, true);
+      expect(s.provs.filter((p) => p.owner === 'shu').length).toBe(before + 1);
+      expect(atWar(s, 'shu', 'jingnan')).toBe(true);
+    } finally { setScenario('warring'); }
+  });
+
+  test('刘备入蜀 gives 刘备 troops and gold', () => {
+    setScenario('sanguo');
+    try {
+      const w = buildWorld();
+      const s = newGame(w, 'yi', 'normal', 5);
+      s.nations.shu.troops = 0;
+      const gold = s.nations.shu.gold;
+      s.month = 36;
+      runHistory(s, w);
+      const ev = s.events.find((e) => e.kind === 'history' && e.key === 'intoShu');
+      if (ev && ev.kind === 'history') resolveHistory(s, w, ev.key, ev.data, true);
+      expect(s.nations.shu.troops).toBeGreaterThan(troopCap(s, w, 'shu') * 0.19);
+      expect(s.nations.shu.gold).toBe(gold + 100);
+    } finally { setScenario('warring'); }
+  });
+});

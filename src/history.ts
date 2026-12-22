@@ -49,6 +49,15 @@ const addTech = (s: State, id: string, t: TechId) => {
   const n = s.nations[id];
   if (techLevel(s, id, t) < TECH_MAX) (n.tech ??= {})[t] = techLevel(s, id, t) + 1; else n.gold += 150;
 };
+/** 降附：接收方得到降方的兵马（含各城驻军），另收降卒若干（按接收方兵力上限的比例）。返回所得兵数。 */
+const absorbTroops = (s: State, w: World, from: string, to: string, share: number, levy: number) => {
+  const a = s.nations[from], b = s.nations[to];
+  const guards = s.provs.reduce((t, p) => t + (p.owner === from ? p.guard : 0), 0);
+  const got = (a.troops + guards) * share + troopCap(s, w, to) * levy;
+  a.troops *= 1 - share;
+  b.troops = Math.min(troopCap(s, w, to) * 1.5, b.troops + got);
+  return Math.round(got);
+};
 const names = (w: World, xs: number[]) => xs.map((p) => provName(w, p)).join('、');
 const none: HistData = { provs: [], claims: [] };
 const owned = (s: State, id: string) => s.provs.map((p, i) => (p.owner === id ? i : -1)).filter((i) => i >= 0);
@@ -132,8 +141,9 @@ export const HISTORY: HistDef[] = [
     ask: '汉王遣随何说九江王英布：项王屡召不至，已生嫌隙，不如背楚归汉。',
     told: '九江王英布背楚归汉。',
     yesLabel: '归汉', noLabel: '仍附楚',
-    hint: '归汉：与楚绝盟，与汉结盟，汉楚交战时加入汉方。仍附楚：汉对九江好感 -20。',
-    yes: (s) => {
+    hint: '归汉：与楚绝盟，与汉结盟，汉楚交战时加入汉方；汉得英布旧部（汉兵力上限一成），九江兵力 +1 成。仍附楚：汉对九江好感 -20。',
+    yes: (s, w) => {
+      addTroops(s, w, 'han', 0.1); addTroops(s, w, 'jiujiang', 0.1);
       if (allied(s, 'jiujiang', 'chu')) breakAlliance(s, 'jiujiang', 'chu');
       addOpinion(s, 'chu', 'jiujiang', -40);
       makeAlliance(s, 'jiujiang', 'han');
@@ -195,9 +205,15 @@ export const HISTORY: HistDef[] = [
     ask: '赤壁战后，诸葛亮劝你南征武陵、长沙、桂阳、零陵四郡。四郡太守势单力孤，多有降意。',
     told: '刘备南征四郡，四郡太守多有降意。',
     yesLabel: '南征四郡', noLabel: '暂缓',
-    hint: '南征：得四郡全部城邑的宣称并向荆南宣战；四郡离心，荆南兵力 -4 成、稳定 -15。暂缓：无事。',
+    hint: '南征：与刘备相邻的一郡太守当即举城来降，降卒归刘备（刘备兵力上限一成）；得其余城邑的宣称并向荆南宣战；四郡离心，荆南兵力 -4 成、稳定 -15。暂缓：无事。',
     yes: (s, w, d) => {
       claimAll(s, 'shu', d.claims);
+      const first = cessionPlan(s, w, ['shu'], ['jingnan'], d.claims).take.filter((t) => t.to === 'shu').map((t) => t.prov).slice(0, 1);
+      if (first.length) {
+        addTroops(s, w, 'shu', 0.1);
+        transferProvs(s, first, 'shu');
+        log(s, `${names(w, first)}太守举城降刘备。`, 'good');
+      }
       s.nations.jingnan.stability -= 15; addTroops(s, w, 'jingnan', -0.4);
       log(s, '刘备表刘琦为荆州刺史，引兵南征四郡。', 'war');
       declareWar(s, w, 'shu', 'jingnan');
@@ -212,9 +228,10 @@ export const HISTORY: HistDef[] = [
     ask: '张鲁欲取益州，张松、法正劝刘璋迎刘备入蜀以拒张鲁。黄权谏曰：“若以部曲遇之，则不满其心；欲以宾客礼待，则一国不容二君。”',
     told: '刘璋迎刘备入蜀，刘备由此得窥益州。',
     yesLabel: '迎刘备入蜀', noLabel: '闭关不纳',
-    hint: '迎：刘备得到益州全部城邑的宣称，与你好感 +15，你稳定 -5。不迎：刘备好感 -15，你稳定 +5。',
-    yes: (s, _w, d) => {
+    hint: '迎：刘备得到益州全部城邑的宣称，并得刘璋资给的兵马（刘备兵力上限两成）和 100 金，你兵力 -1 成；与你好感 +15，你稳定 -5。不迎：刘备好感 -15，你稳定 +5。',
+    yes: (s, w, d) => {
       claimAll(s, 'shu', d.claims);
+      addTroops(s, w, 'shu', 0.2); s.nations.shu.gold += 100; addTroops(s, w, 'yi', -0.1);
       addOpinion(s, 'shu', 'yi', 15); addOpinion(s, 'yi', 'shu', 15); s.nations.yi.stability -= 5;
       log(s, '刘璋迎刘备入蜀，张松、法正暗为内应。', 'diplo');
     },
@@ -262,7 +279,7 @@ export const HISTORY: HistDef[] = [
   {
     key: 'liMi', scenario: 'suimo', from: 21, until: 48, who: 'wagang', notify: ['tang'], need: ['wagang', 'tang'], histOk: (s) => s.player !== 'wagang',
     ready: (s) => s.player !== 'wagang' && alive(s, 'wagang', 'tang') && !atWar(s, 'wagang', 'tang')
-      && s.provs.filter((p) => p.owner === 'wagang').length <= 3,
+      && (s.provs.filter((p) => p.owner === 'wagang').length <= 4 || s.provs[s.nations.wagang.capital]?.controller !== 'wagang'),
     terms: (s, w) => {
       const own = owned(s, 'wagang');
       return { provs: cessionPlan(s, w, ['tang'], ['wagang'], own).take.filter((t) => t.to === 'tang').map((t) => t.prov), claims: [] };
@@ -271,12 +288,12 @@ export const HISTORY: HistDef[] = [
     ask: '',
     told: '李密兵败邙山，率残部降唐。',
     yesLabel: '', noLabel: '',
-    hint: '唐得到瓦岗与唐接壤的城邑和一半兵马。',
+    hint: '唐得到瓦岗连得上的全部城邑、瓦岗全部兵马，另收降卒（唐兵力上限一成半），稳定 +5、金 +80。',
     yes: (s, w, d) => {
-      const n = s.nations.wagang;
-      s.nations.tang.troops += n.troops * 0.5; n.troops *= 0.5;
+      const got = absorbTroops(s, w, 'wagang', 'tang', 1, 0.15);
+      s.nations.tang.stability += 5; s.nations.tang.gold += 80;
       transferProvs(s, d.provs, 'tang');
-      log(s, `李密降唐${d.provs.length ? `，${names(w, d.provs)}归唐` : ''}。`, 'diplo');
+      log(s, `李密率众降唐，唐得兵约 ${got}${d.provs.length ? `，${names(w, d.provs)}归唐` : ''}。`, 'diplo');
     },
   },
   {
