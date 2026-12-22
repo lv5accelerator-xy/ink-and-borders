@@ -1,0 +1,74 @@
+name: Netlify 镜像
+
+# 国内试玩镜像（议题 #7）。github.io 在国内常慢，Netlify 国内多数节点能打开。
+# 免费额度每月约 20 次生产发布，所以只在版本号变化或手动运行时发布，平常推送不发。
+# 需要仓库 Secrets：NETLIFY_AUTH_TOKEN、NETLIFY_SITE_ID；没配就跳过。
+on:
+  push:
+    branches: [main]
+    paths: [package.json]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: netlify
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+      NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+      BEFORE: ${{ github.event.before }}
+      EVENT: ${{ github.event_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: 要不要发布
+        id: check
+        run: |
+          now=$(node -p "require('./package.json').version")
+          echo "version=$now" >> "$GITHUB_OUTPUT"
+          if [ -z "$NETLIFY_AUTH_TOKEN" ] || [ -z "$NETLIFY_SITE_ID" ]; then
+            echo "::notice title=Netlify 镜像::没配 NETLIFY_AUTH_TOKEN / NETLIFY_SITE_ID，跳过。"
+            echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            echo "go=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          before=""
+          if [ -n "$BEFORE" ] && ! echo "$BEFORE" | grep -qE '^0+$'; then
+            before=$(git show "$BEFORE:package.json" 2>/dev/null | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{console.log(JSON.parse(s).version)}catch{console.log('')}})")
+          fi
+          if [ "$before" = "$now" ]; then
+            echo "::notice title=Netlify 镜像::版本号仍是 $now，不发布。"
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "版本 ${before:-无} → $now，发布。"
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.check.outputs.go == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - if: steps.check.outputs.go == 'true'
+        run: npm ci
+
+      - if: steps.check.outputs.go == 'true'
+        run: npm run build
+
+      - name: 发布到 Netlify
+        if: steps.check.outputs.go == 'true'
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
+        run: npx --yes netlify-cli@27.33.0 deploy --dir=dist --prod --no-build --site "$NETLIFY_SITE_ID" --message "v$VERSION ${GITHUB_SHA::7}"

@@ -6,7 +6,7 @@
 
 A single-player, real-time map-painting strategy game set in classic campaigns of ancient China. Pick a scenario and a power, then raise troops, advance, declare war and make peace. It runs locally in the browser, with nothing to install and no online service. The game itself is in Chinese only.
 
-**[▶ Play online](https://lv5accelerator-xy.github.io/ink-and-borders/)** · **[✎ Feedback](https://github.com/lv5accelerator-xy/ink-and-borders/issues/new?template=feedback.md)**
+**[▶ Play online](https://lv5accelerator-xy.github.io/ink-and-borders/)** · **[▶ Mirror for mainland China](https://ink-and-borders.netlify.app/)** · **[✎ Feedback](https://github.com/lv5accelerator-xy/ink-and-borders/issues/new?template=feedback.md)**
 
 ![Map: the seven states, attack arrows and hatched occupied land](docs/images/screenshot-map.webp)
 

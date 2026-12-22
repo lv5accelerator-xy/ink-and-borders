@@ -8,6 +8,8 @@
 
 **[▶ 在线试玩](https://lv5accelerator-xy.github.io/ink-and-borders/)**：最新版本，浏览器直接玩，无需安装。每次推送到 main 都会自动构建并更新这个页面。
 
+**[▶ 国内镜像](https://ink-and-borders.netlify.app/)**：国内打开 GitHub 页面较慢时用这个，内容相同，只在发新版本时同步，可能比上面的页面晚一些。存档和成就按网址分开保存，两个页面之间不互通。
+
 **[✎ 意见反馈](https://github.com/lv5accelerator-xy/ink-and-borders/issues/new?template=feedback.md)**：试玩中觉得好玩、别扭或遇到 bug，都欢迎留言。游戏里开局画面、菜单（☰）和结局弹窗的“意见反馈”会自动带上版本与对局信息。
 
 ![舆图：七雄疆域、进军箭头与沦陷区斜纹](docs/images/screenshot-map.webp)
