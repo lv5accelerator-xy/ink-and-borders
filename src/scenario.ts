@@ -64,6 +64,8 @@ export interface ScenarioDef {
   /** by 攻打 vs 诸国的推进打折，直到史事 until 发生（如赤壁之前北军不习水战）。 */
   /** 史实约束：by 攻打 vs 时推进打折。until：某史事发生前有效；after + months：某史事发生后若干月内有效。 */
   curbs?: { by: string; vs: string[]; mult: number; playerMult: number; until?: string; after?: string; months?: number }[];
+  /** 新手推荐的势力，与一句理由。 */
+  recommend?: { id: string; why: string };
   /** 天险关隘：城邑 id → 关名。守备另加三成。 */
   passes?: Record<string, string>;
 }

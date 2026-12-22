@@ -28,6 +28,7 @@ export const WARRING: ScenarioDef = {
   { id: 'lu', name: '鲁', full: '鲁国', color: '#79b9a2', capital: 'qufu', ai: 'cau', minor: true, blurb: '' },
   { id: 'wey', name: '卫', full: '卫国', color: '#b6895c', capital: 'puyang', ai: 'cau', minor: true, blurb: '' },
 ],
+  recommend: { id: 'qin', why: '兵强国富，东出函谷的路线清楚，适合第一局' },
   passes: { chenggao: '虎牢', shang: '武关', jiameng: '葭萌关', wu_: '巫关', hanzhong: '阳平关', yanmen: '句注塞', lingzhi: '卢龙塞', yuyu: '阏与' },
   traits: {
     qin: {

@@ -35,6 +35,7 @@ export const CHUHAN: ScenarioDef = {
     { id: 'linjiang', name: '临', full: '临江国', color: '#9b6b9b', capital: 'jiangling', ai: 'cau', minor: true, blurb: '' },
     { id: 'nanyue', name: '越', full: '南越', color: '#5e8c5a', capital: 'panyu', ai: 'cau', minor: true, blurb: '' },
   ],
+  recommend: { id: 'han', why: '暗度陈仓、还定三秦，历史目标一步步领着走' },
   passes: { xingyang: '成皋', shang: '武关', jiameng: '葭萌关', wu_: '巫关', chencang: '散关', jingxing: '井陉关', yanmen: '句注塞', lingzhi: '卢龙塞', nanzheng: '阳平关' },
   traits: {
     han: {

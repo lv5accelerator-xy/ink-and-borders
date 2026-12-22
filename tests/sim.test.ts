@@ -1178,3 +1178,70 @@ describe('besieged cities can take any number of defenders', () => {
     expect(guardCap(s, world, cp)).toBeLessThanOrEqual(cap);
   });
 });
+
+describe('v0.18: 推荐势力、议程、方针、劝退合纵', () => {
+  test('every scenario recommends a playable faction', () => {
+    for (const sc of SCENARIOS) {
+      expect(sc.recommend, sc.id).toBeTruthy();
+      expect(playableOf(sc).map((n) => n.id)).toContain(sc.recommend!.id);
+    }
+  });
+
+  test('AI agenda follows its first unfinished history goal', async () => {
+    const { agendaOf } = await import('../src/sim');
+    setScenario('sanguo');
+    const w = buildWorld();
+    const s = newGame(w, 'shu', 'normal', 1);
+    const ag = agendaOf(s, w, 'wei')!;
+    expect(ag.title).toBe('赤壁再战，取夏口');
+    expect(ag.provs).toEqual([w.byId.get('xiakou')]);
+    s.provs[w.byId.get('xiakou')!].controller = 'wei';
+    expect(agendaOf(s, w, 'wei')!.title).toBe('平定江东，下吴');
+    setScenario('warring');
+  });
+
+  test('conquering a nation asks for a doctrine; the doctrine takes effect for a year', async () => {
+    const { chooseDoctrine, DOCTRINE_MONTHS } = await import('../src/sim');
+    const s = newGame(world, 'wei', 'normal', 1);
+    const target = 'wey';
+    for (const p of s.provs) if (p.owner === target) p.controller = 'wei';
+    // 最后一座城由玩家攻下：把它交回卫，再让魏攻破
+    const cap = s.nations[target].capital;
+    s.provs[cap].controller = target;
+    declareWar(s, world, 'wei', target);
+    s.events = [];
+    s.nations.wei.troops = 60000;
+    launchAttack(s, world, 'wei', cap, 50000);
+    for (let t = 0; t < 600 && s.nations[target].alive; t++) {
+      s.events = s.events.filter((e) => e.kind === 'doctrine');
+      if (s.events.length) break;
+      step(s, world);
+    }
+    expect(s.nations[target].alive).toBe(false);
+    expect(s.events.some((e) => e.kind === 'doctrine')).toBe(true);
+    const before = attackMult(s, 'wei');
+    chooseDoctrine(s, 'war');
+    expect(attackMult(s, 'wei')).toBeCloseTo(before * 1.15, 5);
+    s.month += DOCTRINE_MONTHS;
+    const lapsed = attackMult(s, 'wei');
+    const saved = s.doctrine; s.doctrine = undefined;
+    expect(lapsed).toBeCloseTo(attackMult(s, 'wei'), 5);
+    s.doctrine = saved;
+  });
+
+  test('a lukewarm coalition member can be bought out; a furious one cannot', async () => {
+    const { bribeOut, coalitionResolve, bribeCost, BRIBE_RESOLVE_MAX } = await import('../src/sim');
+    const s = newGame(world, 'qin', 'normal', 1);
+    s.coalitions.qin = ['qi', 'yan', 'chu'];
+    s.opinion.qi.qin = -30; s.opinion.yan.qin = -30; s.opinion.chu.qin = -100;
+    s.nations.qin.gold = 5000;
+    expect(coalitionResolve(s, world, 'qin', 'qi')).toBeLessThanOrEqual(BRIBE_RESOLVE_MAX);
+    const cost = bribeCost(s, world, 'qin', 'qi');
+    const r = bribeOut(s, world, 'qi');
+    expect(r.ok).toBe(true);
+    expect(s.nations.qin.gold).toBe(5000 - cost);
+    expect(s.coalitions.qin).not.toContain('qi');
+    expect(s.bribed?.qi).toBeGreaterThan(s.month);
+    expect(bribeOut(s, world, 'chu').ok).toBe(false);
+  });
+});

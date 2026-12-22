@@ -446,3 +446,17 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .game-line b, .hist-line b, blockquote.battle > b:first-child { display: inline-block; margin-right: 8px; padding: 0 6px; border-radius: var(--r-sm); font-size: var(--fs-xs); font-weight: 600; vertical-align: 1px; }
 .game-line b { background: var(--accent); color: var(--c-on-accent); }
 .hist-line b, blockquote.battle > b:first-child { border: 1px solid var(--line); color: var(--muted); }
+
+/* v0.18：新手推荐、前情提要、议程、方针、劝退合纵 */
+.seal-btn .rec { margin-left: 4px; font-style: normal; font-size: var(--fs-xs); color: var(--c-on-accent); background: var(--c-cinnabar); padding: 0 4px; border-radius: var(--r-sm); }
+.rec-line { margin: 6px 0; font-size: var(--fs-md); color: var(--c-cinnabar-deep); }
+.rec-line b { margin-right: 6px; color: var(--c-on-accent); background: var(--c-cinnabar); padding: 0 6px; border-radius: var(--r-sm); font-weight: normal; }
+.recap { list-style: none; margin: 0.8em auto 0; padding: 0; max-width: 32em; text-align: left; font-size: var(--fs-base); color: var(--c-on-dark); line-height: 1.7; }
+.recap li { border-top: 1px solid rgb(var(--on-dark-rgb) / 0.2); padding: 4px 0; }
+.agenda { margin: 6px 0; font-size: var(--fs-md); }
+.agenda b { margin-right: 6px; color: var(--c-cinnabar-deep); }
+.doctrines { display: grid; gap: 8px; margin: 10px 0; }
+.doctrines .btn { display: flex; flex-direction: column; align-items: flex-start; text-align: left; }
+.doctrines .btn small { color: var(--c-muted); font-size: var(--fs-sm); }
+.bribes .row { display: flex; align-items: center; gap: 6px; padding: 4px 0; border-top: 1px solid var(--c-line); }
+.bribes .row .btn { margin-left: auto; }

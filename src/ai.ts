@@ -3,7 +3,7 @@ import {
   type State, type War, type Building, COST, ultimatumTarget, realmShare, TECH_IDS, TECH_MAX, techCost, techLevel, upgradeTech, alliesOf, allied, allianceAcceptance, applyPeace, atWar, build,
   buildCost, sphereBlocks, canAttack, declareWar, defenseOf, enemiesOf, fabricateClaim, hasClaim, claimPending, launchAttack,
   makeAlliance, neighbors, ownedDev, peaceAcceptable, peaceCost, provinceCost, cessionPlan, rand, sideOf, troopCap,
-  truceUntil, warScore, warsOf, monthlyIncome, recruit, reinforce, recallGuard, incomingAttacks,
+  truceUntil, warScore, warsOf, monthlyIncome, recruit, reinforce, recallGuard, incomingAttacks, agendaOf,
 } from './sim';
 import type { World } from './world';
 import { aiFree } from './timeline';
@@ -69,6 +69,8 @@ function tactics(s: State, world: World, id: string) {
   if (!atWarNow && mine.length) return;
 
   let best = -1, bestScore = -Infinity, bestNeed = 0;
+  // 议程：按本国历史目标优先取哪几座城
+  const ag = agendaOf(s, world, id);
   for (let p = 0; p < s.provs.length; p++) {
     const pr = s.provs[p];
     if (pr.controller === id) continue;
@@ -85,6 +87,7 @@ function tactics(s: State, world: World, id: string) {
     if (pr.owner === id) score *= 3; // 收复失地
     if (pr.controller && s.nations[pr.controller].capital === p) score *= 1.5;
     if (pr.controller === null) score *= atWarNow ? 0.2 : 1;
+    if (ag?.provs.includes(p)) score *= 2.5;
     score *= 0.85 + rand(s) * 0.3;
     if (score > bestScore) { bestScore = score; best = p; bestNeed = need; }
   }
@@ -160,7 +163,8 @@ function diplomacy(s: State, world: World, id: string) {
     if (allied(s, id, t) || truceUntil(s, id, t) || sphereBlocks(s, id, t)) continue;
     const theirSide = [t, ...alliesOf(s, t).filter((x) => x !== id)];
     const ratio = myPower / Math.max(1, sideTroops(s, theirSide));
-    const want = ratio * (1 + Math.max(0, -(s.opinion[id][t] ?? 0)) / 100);
+    const ag = agendaOf(s, world, id);
+    const want = ratio * (1 + Math.max(0, -(s.opinion[id][t] ?? 0)) / 100) * (ag?.provs.some((p) => s.provs[p].controller === t) ? 1.5 : 1);
     if (want > best) { best = want; target = t; }
   }
   // 天下大势：年代越晚，列国越不甘守成

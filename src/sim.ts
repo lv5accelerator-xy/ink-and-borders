@@ -76,6 +76,7 @@ export type PlayerEvent =
   | { id: number; kind: 'coalition'; target: string; members: string[] }
   | { id: number; kind: 'coalitionWarn'; members: string[] }
   | { id: number; kind: 'goal'; index: number }
+  | { id: number; kind: 'doctrine'; fallen: string }
   | { id: number; kind: 'ultimatum'; from: string; prov: number }
   | { id: number; kind: 'history'; key: string; ask: boolean; data: { provs: number[]; claims: number[] } };
 
@@ -107,6 +108,8 @@ export interface State {
   events: PlayerEvent[];
   battlesSeen: number[];
   coalWarned?: number; // 上次提醒合纵将来伐的月份
+  doctrine?: { key: DoctrineKey; until: number }; // 灭国后所选方针，到 until 月为止
+  bribed?: Record<string, number>; // 被你劝退出合纵的国家：到该月前不再加入合纵
   chronicle?: { prov: number; month: number; by: string; from?: string | null }[]; // 史册：触发过的经典战役
   goals?: (GoalDef & { done: boolean })[]; // 玩家的历史目标
   nextId: number;
@@ -316,7 +319,84 @@ function defections(s: State, world: World) {
 }
 
 export function attackMult(s: State, id: string) {
-  return traitOf(s, id).attack * (1 + MOMENTUM_STEP * momentumOf(s, id)) * techMult(s, id, 'arms');
+  return traitOf(s, id).attack * (1 + MOMENTUM_STEP * momentumOf(s, id)) * techMult(s, id, 'arms') * (doctrineOn(s, id, 'war') ? 1.15 : 1);
+}
+
+// ---------- 方针：玩家每灭一国，选一个下一阶段的方向 ----------
+
+export type DoctrineKey = 'rest' | 'war' | 'soft';
+export const DOCTRINE_MONTHS = 12;
+export const DOCTRINES: Record<DoctrineKey, { name: string; what: string }> = {
+  rest: { name: '休养生息', what: '一年内兵力回复快三成，稳定当即 +5' },
+  war: { name: '厉兵秣马', what: '一年内攻城推进快一成半' },
+  soft: { name: '怀柔远人', what: '一年内恶名每月多降一倍，新得之地化为本土快半年' },
+};
+export function doctrineOn(s: State, id: string, key: DoctrineKey) {
+  return id === s.player && s.doctrine?.key === key && s.month < s.doctrine.until;
+}
+export function chooseDoctrine(s: State, key: DoctrineKey) {
+  s.doctrine = { key, until: s.month + DOCTRINE_MONTHS };
+  if (key === 'rest') s.nations[s.player].stability = Math.min(100, s.nations[s.player].stability + 5);
+  log(s, `定下方针「${DOCTRINES[key].name}」：${DOCTRINES[key].what}。`, 'good');
+}
+
+// ---------- 电脑各国的议程：按本国历史目标扩张 ----------
+
+/** 一国眼下的议程：历史目标里第一条还没达成、要取城的那条。 */
+export function agendaOf(s: State, world: World, id: string): { title: string; provs: number[] } | null {
+  for (const g of GOALS[`${s.scenario}:${id}`] ?? []) {
+    if (!g.take) continue;
+    const provs = g.take.map((x) => world.byId.get(x)).filter((p): p is number => p !== undefined && s.provs[p].controller !== id);
+    if (provs.length) return { title: g.title, provs };
+  }
+  return null;
+}
+
+// ---------- 合纵：逐个劝退 ----------
+
+/** 合纵成员的参战意愿（0–100）：越恨你、兵越多、离你越近越坚决。 */
+export function coalitionResolve(s: State, world: World, target: string, m: string) {
+  const hate = Math.max(0, -(s.opinion[m][target] ?? 0));
+  const border = s.provs.some((p, i) => p.controller === m && world.provs[i].neighbors.some((x) => s.provs[x].controller === target));
+  const strength = Math.min(1.5, s.nations[m].troops / Math.max(1, s.nations[target].troops));
+  return Math.round(Math.min(100, hate * 0.8 + (border ? 20 : 0) + strength * 15));
+}
+export const BRIBE_RESOLVE_MAX = 70;
+export function bribeCost(s: State, world: World, target: string, m: string) {
+  return Math.round(60 + coalitionResolve(s, world, target, m) * 3 + s.nations[m].troops * 0.01);
+}
+/** 花钱劝一国退出针对你的合纵；正与你交战的，一并罢兵停战。 */
+export function bribeOut(s: State, world: World, m: string): { ok: boolean; why?: string; cost?: number } {
+  const me = s.player;
+  const members = s.coalitions[me] ?? [];
+  if (!members.includes(m)) return { ok: false, why: '它不在合纵之中' };
+  const resolve = coalitionResolve(s, world, me, m);
+  if (resolve > BRIBE_RESOLVE_MAX) return { ok: false, why: '它恨你入骨，不肯退出' };
+  const cost = bribeCost(s, world, me, m);
+  if (s.nations[me].gold < cost) return { ok: false, why: `需要 ${cost} 金` };
+  s.nations[me].gold -= cost;
+  s.coalitions[me] = members.filter((x) => x !== m);
+  if (s.coalitions[me].length < 2) delete s.coalitions[me];
+  (s.bribed ??= {})[m] = s.month + 24;
+  s.opinion[m][me] = Math.max(-20, (s.opinion[m][me] ?? 0) + 30);
+  for (const war of s.wars.slice()) {
+    const side = sideOf(war, m);
+    if (!side || !war[side === 'att' ? 'def' : 'att'].includes(me)) continue;
+    war[side] = war[side].filter((x) => x !== m);
+    s.attacks = s.attacks.filter((a) => {
+      const hit = (a.by === m && s.provs[a.target].controller === me) || (a.by === me && s.provs[a.target].controller === m);
+      if (hit) s.nations[a.by].troops += Math.floor(a.troops * 0.9);
+      return !hit;
+    });
+    s.provs.forEach((p) => {
+      if ((p.owner === me && p.controller === m) || (p.owner === m && p.controller === me)) { p.guard = 0; p.controller = p.owner; }
+    });
+    s.truces.push({ a: m, b: me, until: s.month + TRUCE_MONTHS });
+    if (!war.att.length || !war.def.length) s.wars = s.wars.filter((x) => x !== war);
+  }
+  log(s, `你以 ${cost} 金劝${s.nations[m].full}退出合纵。`, 'diplo');
+  s.mapVersion++;
+  return { ok: true, cost };
 }
 
 /** 攻破敌城（非蛮荒）所得：缴获钱粮，收编降卒。 */
@@ -822,7 +902,10 @@ function destroy(s: State, id: string, text: string) {
   for (const k of Object.keys(s.coalitions)) s.coalitions[k] = s.coalitions[k].filter((x) => x !== id);
   s.claims = s.claims.filter((c) => c.by !== id);
   log(s, `${text}。`, id === s.player ? 'bad' : 'war');
-  if (id !== s.player && s.provs[n.capital]?.owner === s.player) annal(s, `灭${n.full}`);
+  if (id !== s.player && s.provs[n.capital]?.owner === s.player) {
+    annal(s, `灭${n.full}`);
+    if (s.nations[s.player].alive && !s.ended) s.events.push({ id: s.nextId++, kind: 'doctrine', fallen: id });
+  }
   s.mapVersion++;
 }
 
@@ -1244,11 +1327,11 @@ function monthly(s: State, world: World) {
     const target = 60 - Math.max(0, oe - 25) * 0.6 - (warsOf(s, id).length ? 5 : 0);
     n.stability += Math.sign(target - n.stability) * Math.min(1, Math.abs(target - n.stability));
     n.stability = Math.max(0, Math.min(100, n.stability));
-    n.infamy = Math.max(0, n.infamy - INFAMY_DECAY);
+    n.infamy = Math.max(0, n.infamy - INFAMY_DECAY * (doctrineOn(s, id, 'soft') ? 2 : 1));
   }
   // 化为核心
   s.provs.forEach((p) => {
-    if (p.owner && !p.core && p.controller === p.owner && s.month - p.ownedSince >= traitOf(s, p.owner).coreMonths) {
+    if (p.owner && !p.core && p.controller === p.owner && s.month - p.ownedSince >= traitOf(s, p.owner).coreMonths - (doctrineOn(s, p.owner, 'soft') ? 6 : 0)) {
       p.core = true;
       s.mapVersion++;
     }
@@ -1405,7 +1488,8 @@ function coalitions(s: State, world: World) {
       continue;
     }
     if (n.infamy >= COALITION_FORM) {
-      const cand = s.order.filter((o) => o !== id && s.nations[o].alive && !allied(s, o, id) && (s.opinion[o][id] ?? 0) <= -25);
+      const cand = s.order.filter((o) => o !== id && s.nations[o].alive && !allied(s, o, id) && (s.opinion[o][id] ?? 0) <= -25
+        && !(id === s.player && (s.bribed?.[o] ?? -1) > s.month));
       const fresh = cand.filter((c) => !members.includes(c));
       if (cand.length >= 2 && fresh.length) {
         const wasEmpty = !members.length;
@@ -1498,7 +1582,7 @@ export function troopRegen(s: State, world: World, id: string) {
   const cap = troopCap(s, world, id);
   const f = cap > 0 ? s.nations[id].troops / cap : 1;
   if (f >= 1) return 0;
-  return cap * 0.0009 * (4 * f * (1 - f) + 0.15) * econMult(s, id) * aiBonus(s, id) * techMult(s, id, 'post') * traitOf(s, id).regen;
+  return cap * 0.0009 * (4 * f * (1 - f) + 0.15) * econMult(s, id) * aiBonus(s, id) * techMult(s, id, 'post') * traitOf(s, id).regen * (doctrineOn(s, id, 'rest') ? 1.3 : 1);
 }
 
 export function step(s: State, world: World, hooks: Hooks = {}) {

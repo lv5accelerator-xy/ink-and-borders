@@ -26,6 +26,7 @@ export const SANGUO: ScenarioDef = {
     { id: 'jiao', name: '交', full: '士燮', color: '#5e8c5a', capital: 'guangxin', ai: 'cau', minor: true, blurb: '' },
     { id: 'liao', name: '辽', full: '公孙康', color: '#6f7f8f', capital: 'xiangping', ai: 'cau', minor: true, blurb: '' },
   ],
+  recommend: { id: 'wei', why: '地广兵多，只差渡江一战，容错最大' },
   passes: { jiameng: '剑阁', dingjunshan: '阳平关', yongan: '白帝城', yiling: '夷陵', jieting: '街亭', ruxu: '濡须坞', hefei: '合肥', yanmen: '句注塞', youbeiping: '卢龙塞' },
   traits: {
     wei: {

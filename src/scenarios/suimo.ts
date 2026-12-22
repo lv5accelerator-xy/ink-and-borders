@@ -31,6 +31,7 @@ export const SUIMO: ScenarioDef = {
     { id: 'chu', name: '楚', full: '林士弘', color: '#79b9a2', capital: 'yuzhang', ai: 'cau', minor: true, blurb: '' },
     { id: 'yan', name: '燕', full: '罗艺', color: '#4f9a3e', capital: 'zhuojun', ai: 'cau', minor: true, blurb: '' },
   ],
+  recommend: { id: 'tang', why: '起兵太原、西取关中，有史事和目标领路' },
   passes: { hulao: '虎牢关', huoyi: '霍邑', shangluo: '武关', xinzhou: '瞿塘关', yiling: '夷陵', hanchuan: '阳平关', mayi: '雁门关', beiping: '卢龙塞', hedong: '蒲津关' },
   traits: {
     tang: {

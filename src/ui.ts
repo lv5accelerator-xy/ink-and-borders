@@ -3,7 +3,7 @@ import { BATTLES, NATIONS, PLAYABLE, END_YEAR, SCENARIOS, battleYear, playableOf
 import {
   COST, RECRUIT_COST, graceLeft, remainingRivals, continueConquest, CLAIM_MONTHS, totalMonths, WIN_SHARE,
   type Building, type Difficulty, type PlayerEvent, type State, type War,
-  achNote, allianceAcceptance, allied, alliesOf, applyPeace, atWar, breakAlliance, build, buildCost, canAttack, splitFromWar, crossingOf, passOf, PASS_MULT, WATER_MULT,
+  achNote, allianceAcceptance, allied, alliesOf, applyPeace, atWar, breakAlliance, build, buildCost, canAttack, splitFromWar, agendaOf, DOCTRINES, type DoctrineKey, chooseDoctrine, coalitionResolve, bribeCost, bribeOut, BRIBE_RESOLVE_MAX, crossingOf, passOf, PASS_MULT, WATER_MULT,
   battleState, currentYear, cessionPlan, wouldSplit, claimPending, dateLabel, declareWar, inviteAlly, cedeProv, goalProgress, coalitionThreat, returnCity, COALITION_FORM, COALITION_STRIKE, COALITION_BREAK, INFAMY_DECAY, TECH, TECH_IDS, TECH_MAX, techCost, techLevel, upgradeTech, type TechId, defenseOf, fabricateClaim, hasClaim, joinWar, launchAttack, makeAlliance,
   monthlyIncome, nameOf, overextension, peaceAcceptable, peaceCost, provinceCost, realmShare, recruit, refuseCall,
   retreat, sendGift, sideOf, troopCap, troopRegen, momentumOf, traitOf, MOMENTUM_STEP, TICKS_PER_MONTH, truceUntil, warScore, warsOf, reinforce, recallGuard, incomingAttacks, rivalsOf, guardCap, guardTotal,
@@ -61,6 +61,10 @@ function tutPref(): { on: boolean; done: boolean } {
   try { const v = JSON.parse(localStorage.getItem(TUT_KEY) ?? '{}'); return { on: typeof v.on === 'boolean' ? v.on : !v.done, done: !!v.done }; } catch { return { on: true, done: false }; }
 }
 function storeTut(v: { on: boolean; done: boolean }) { try { localStorage.setItem(TUT_KEY, JSON.stringify(v)); } catch { /* 忽略 */ } }
+const SLOW_KEY = 'ink-and-borders:autoslow';
+/** 告急自动降速：默认开。 */
+function slowPref(): boolean { try { return localStorage.getItem(SLOW_KEY) !== 'off'; } catch { return true; } }
+function storeSlow(on: boolean) { try { localStorage.setItem(SLOW_KEY, on ? 'on' : 'off'); } catch { /* 忽略 */ } }
 function hintPrefs(): { off: boolean; seen: string[] } {
   try { const v = JSON.parse(localStorage.getItem(HINT_KEY) ?? '{}'); return { off: !!v.off, seen: Array.isArray(v.seen) ? v.seen : [] }; } catch { return { off: false, seen: [] }; }
 }
@@ -111,6 +115,8 @@ export class UI {
   private panelOpen = true;
   private leftOpen = true;
   private resumeSpeed = 0;
+  /** 上一帧有几座城正被攻打，用来判断告急是否刚刚升级。 */
+  private lastHit = 0;
 
   constructor(private host: UIHost) {
     this.hud = document.getElementById('hud')!;
@@ -206,7 +212,7 @@ export class UI {
         <span class="years">${spanLabel(x)}</span>
         <span class="intro">${esc(x.intro)}</span>
         <span class="fights">${Object.values(x.battles).map((b) => b.split('（')[0]).slice(0, 6).map((b) => `<em>${esc(b)}</em>`).join('')}</span>
-        <span class="meta">可选势力 ${playableOf(x).length} · 经典战役 ${Object.keys(x.battles).length}</span>
+        <span class="meta">可选势力 ${playableOf(x).length} · 经典战役 ${Object.keys(x.battles).length}${x.recommend ? ` · 新手推荐${esc(x.nations.find((n) => n.id === x.recommend!.id)?.full ?? '')}` : ''}</span>
         <span class="seals">${playableOf(x).map((d) => `<i style="background:${d.color}" title="${esc(d.full)}">${esc(d.name)}</i>`).join('')}</span>
       </button>`).join('');
     return `<div class="ink-veil light"></div>${this.backBar('选择剧本', 'title', '指尖所向，即是天下')}<div class="scrolls">${cards}</div>`;
@@ -214,7 +220,7 @@ export class UI {
 
   private nationPage() {
     const sc = setScenario(this.menuScenario);
-    if (!PLAYABLE.includes(this.menuPick)) this.menuPick = PLAYABLE[0];
+    if (!PLAYABLE.includes(this.menuPick)) this.menuPick = sc.recommend && PLAYABLE.includes(sc.recommend.id) ? sc.recommend.id : PLAYABLE[0];
     const s = this.host.preview(this.menuScenario, this.menuPick);
     const w = this.host.world;
     const id = this.menuPick;
@@ -229,12 +235,13 @@ export class UI {
     const rank = ranked.indexOf(id) / Math.max(1, ranked.length - 1);
     const hard = Math.min(4, Math.round(rank * 3) + (foes.length ? 1 : 0)) + 1;
     const hardWord = ['从容', '平稳', '吃力', '艰险', '九死一生'][hard - 1];
-    const rail = PLAYABLE.map((x) => { const n = NATIONS.find((y) => y.id === x)!; return `<button class="seal-btn ${x === id ? 'on' : ''}" data-a="pick" data-id="${x}" title="${esc(n.full)}"><i style="background:${n.color}">${esc(n.name)}</i><small>${esc(n.full)}</small></button>`; }).join('');
+    const rail = PLAYABLE.map((x) => { const n = NATIONS.find((y) => y.id === x)!; return `<button class="seal-btn ${x === id ? 'on' : ''}" data-a="pick" data-id="${x}" title="${esc(n.full)}"><i style="background:${n.color}">${esc(n.name)}</i><small>${esc(n.full)}${sc.recommend?.id === x ? '<em class="rec">荐</em>' : ''}</small></button>`; }).join('');
     const diffs: [Difficulty, string, string][] = [['easy', '易', '你兵力收入多两成半，电脑偏弱'], ['normal', '常', '你兵力收入多一成'], ['hard', '难', '电脑兵力与收入加成']];
     return `${this.backBar(`${esc(sc.era)} · ${esc(sc.name)}`, 'scenario', `${spanLabel(sc)}　择一国而执之`)}
       <div class="rail">${rail}</div>
       <aside class="dossier" style="--tint:${d.color}">
         <div class="head"><span class="big-seal" style="background:${d.color}">${esc(d.name)}</span><div><h3>${esc(d.full)}</h3><p class="hard">开局形势 <b>${'◆'.repeat(hard)}${'◇'.repeat(5 - hard)}</b> ${hardWord}</p></div></div>
+        ${sc.recommend?.id === id ? `<p class="rec-line"><b>新手推荐</b>${esc(sc.recommend.why)}</p>` : ''}
         <p class="blurb">${esc(d.blurb)}</p>
         ${t.name ? `<div class="policy"><h4>国策「${esc(t.name)}」</h4><ul>${t.lines.map((l) => `<li class="${l.startsWith('代价') ? 'cost' : ''}">${esc(l)}</li>`).join('')}</ul></div>` : '<div class="policy none"><h4>无国策</h4><p>没有国策加成，全凭运筹。</p></div>'}
         ${(GOALS[`${sc.id}:${id}`] ?? []).length ? `<div class="goals"><h4>历史目标</h4><ul>${(GOALS[`${sc.id}:${id}`] ?? []).map((g) => this.goalLine(g)).join('')}</ul></div>` : ''}
@@ -285,6 +292,7 @@ export class UI {
     return `<div class="ink-veil"></div>${this.backBar('设置', 'title')}<div class="sheet">
       ${row('music', '音乐', '开局画面的主题曲与各剧本配乐')}
       ${row('effects', '音效', '宣战、告急、破城、胜败')}
+      <div class="set-row"><div><b>告急自动降速</b><small>两座以上城同时被攻打时，速度自动降到 1×</small></div><button class="toggle ${slowPref() ? 'on' : ''}" data-a="slow-pref">${slowPref() ? '开' : '关'}</button></div>
       <div class="set-row"><div><b>提示</b><small>按局势给一句建议，可以逐条关掉</small></div><button class="toggle ${hintPrefs().off ? '' : 'on'}" data-a="hint-pref">${hintPrefs().off ? '关' : '开'}</button></div>
       <p class="muted small">设置存在本机浏览器里。</p></div>`;
   }
@@ -330,6 +338,10 @@ export class UI {
       <li><b>和谈：</b>占领敌城会累积战争分数，用分数换割地或赔款；不必灭国。随盟友参战时由盟主主持议和；盟主迟迟不和，可点「单独议和」自己与敌方谈。盟主与敌方议和后，你的战事照旧，议和改由你主持。</li>
       <li><b>恶名与合纵：</b>扩张越快恶名越高，邻国会合纵来伐。点顶栏「恶名」看离合纵还差多少、谁会加入、合纵兵力够不够来伐；合纵之师来伐前会先有风声。归还议和割来、尚未化为本土的城邑可以退回恶名。新得之地 24 个月后才化为本土，吞得太快会生乱。</li>
       <li><b>前线：</b>你与交战国接壤的边界会画成红色 ✕ 连成的战线。</li>
+      <li><b>议程：</b>点别国城邑，外交面板会写出它的议程和盯着的城，电脑会优先照议程进攻。</li>
+      <li><b>方针：</b>每灭一国可选一年为期的方针：休养生息（兵力回复快三成）、厉兵秣马（攻城快一成半）、怀柔远人（恶名降得快一倍，新地化为本土快半年）。</li>
+      <li><b>劝退合纵：</b>恶名面板里列出合纵各国的参战意愿，意愿不高的可以花钱劝退。</li>
+      <li><b>告急降速：</b>两座以上城同时被攻打时自动降到 1×，设置里可以关。</li>
       <li><b>最后通牒：</b>电脑要打你之前，会先要你割一座边城。割了换两年停战，不割就立即开战。</li>
       <li><b>历史目标：</b>每个势力有三条历史目标，左栏「目标」看进度，达成有金钱、稳定、援兵、国力或降恶名的奖励。</li>
       <li><b>国策代价：</b>国策有好处也有代价，比如商鞅变法收入少一成，开局选国时看清楚。</li>
@@ -354,6 +366,39 @@ export class UI {
     this.eventShown = -1;
     const s = this.host.state();
     if (prologue && s) this.showPrologue(s);
+    else if (s && s.month > 0 && !s.ended) this.showRecap(s);
+  }
+
+  /** 读档后的前情提要：几行局势摘要，看完再回到棋盘。 */
+  private showRecap(s: State) {
+    const w = this.host.world;
+    const sc = scenarioById(s.scenario);
+    const me = s.nations[s.player];
+    const share = realmShare(s, w, s.player);
+    const cities = s.provs.filter((p) => p.controller === s.player).length;
+    const fallen = (s.annals ?? []).filter((a) => a.text.startsWith('灭')).map((a) => a.text.slice(1));
+    const foes = [...new Set(warsOf(s, s.player).flatMap((x) => (sideOf(x, s.player) === 'att' ? x.def : x.att)))];
+    const th = coalitionThreat(s, s.player);
+    const inc = s.attacks.filter((a) => s.provs[a.target].controller === s.player && a.by !== s.player).length;
+    const goalsDone = (s.goals ?? []).filter((g) => g.done).length;
+    const lines: string[] = [];
+    lines.push(`据城 ${cities} 座，疆域 ${(share * 100).toFixed(1)}%，兵力约 ${formatTroops(me.troops)}，国库 ${Math.round(me.gold)} 金。`);
+    if (fallen.length) lines.push(`已灭${fallen.length}国：${fallen.join('、')}。`);
+    lines.push(foes.length ? `正与${foes.map((x) => s.nations[x].name).join('、')}交战${inc ? `，${inc} 座城正被攻打` : ''}。` : '眼下没有战事。');
+    lines.push(`恶名 ${Math.round(me.infamy)}${th.members.length ? `，${th.members.map((x) => s.nations[x].name).join('、')}合纵抗你${th.strong ? '，兵力足以来伐' : ''}` : th.likely.length >= 2 ? '，有国家心怀怨恨，再涨要防合纵' : ''}。`);
+    if (s.goals?.length) lines.push(`历史目标完成 ${goalsDone} / ${s.goals.length}${s.goals.find((g) => !g.done) ? `，下一个：${s.goals.find((g) => !g.done)!.title}` : ''}。`);
+    if (s.doctrine && s.month < s.doctrine.until) lines.push(`方针「${DOCTRINES[s.doctrine.key].name}」到${dateLabel(s.doctrine.until)}。`);
+    document.body.classList.add('on-front', 'front-blur', 'in-prologue');
+    this.modal.className = 'show front';
+    this.modal.innerHTML = `<div class="front-screen prologue" data-a="prologue-go">
+      <div class="ink-veil"></div>
+      <div class="pro-card">
+        <p class="era">${esc(sc.era)} · ${esc(sc.name)} · 前情</p>
+        <h2>${dateLabel(s.month)}</h2>
+        <p class="you"><i style="background:${me.color}">${esc(me.name)}</i>你执掌${esc(me.full)}</p>
+        <ul class="recap">${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
+        <button class="go">接着运筹</button>
+      </div></div>`;
   }
 
   /** 每帧调用：数值类文字直接更新，面板结构只在关键状态变化时重建。 */
@@ -363,6 +408,11 @@ export class UI {
     const me = s.nations[s.player];
     const sel = this.host.selected;
     this.tutTick(s);
+    {
+      const hit = new Set(s.attacks.filter((a) => a.by !== s.player && s.provs[a.target].controller === s.player).map((a) => a.target)).size;
+      if (hit >= 2 && this.lastHit < 2 && this.host.speed > 1 && slowPref()) { this.host.setSpeed(1); this.toast(`${hit} 座城同时告急，已降到 1×。`); }
+      this.lastHit = hit;
+    }
     const sig = [this.tut, s.goals?.filter((g) => g.done).length ?? 0, sel, s.mapVersion, s.month, s.events.length, s.attacks.filter((a) => a.by === s.player).length, s.wars.length,
       s.claims.length, s.alliances.length, Math.floor(me.gold / 5), this.host.speed, this.peaceWar, this.panelOpen, this.leftOpen, s.ended ? 1 : 0,
       this.threats(s).map((a) => a.id).join(','), sel >= 0 ? Math.round(s.provs[sel].guard / 100) : 0].join('|');
@@ -396,7 +446,11 @@ export class UI {
       const rv = rivalsOf(s, a);
       set(`atk-${a.id}`, `${formatTroops(a.troops)} · ${Math.floor(a.progress * 100)}%${rv.length ? ` · 与${rv.map((o) => s.nations[o.by].name).join('、')}交锋` : (a.stall ?? 0) > 15 ? ' · 受挫，将撤回' : a.troops < defenseOf(s, this.host.world, a.target) * 0.5 ? ' · 敌军势大，正被压回' : ''}`);
     }
-    for (const a of this.threats(s)) set(`thr-${a.id}`, `${formatTroops(a.troops)} · ${Math.floor(a.progress * 100)}%`);
+    for (const a of this.threats(s)) {
+      const g = s.provs[a.target].guard;
+      const auto = (s.defendRatio ?? 0) > 0;
+      set(`thr-${a.id}`, `${formatTroops(a.troops)} · ${Math.floor(a.progress * 100)}%${g > 0 ? ` · ${auto ? '守土已派' : '驻'} ${formatTroops(g)}` : auto ? ' · 守土待派' : ''}`);
+    }
     const sel = this.host.selected;
     if (sel >= 0) { set('v-guard', s.provs[sel].controller === s.player ? `${formatTroops(s.provs[sel].guard)} / ${formatTroops(guardCap(s, this.host.world, sel))}` : formatTroops(s.provs[sel].guard)); set('v-def', `约 ${formatTroops(defenseOf(s, this.host.world, sel))}`); }
   }
@@ -626,6 +680,12 @@ export class UI {
     const people = (ids: string[]) => ids.map((m) => `${chip(s.nations[m].color)}${nm(s, m)}`).join('、');
     const ret = s.provs.map((_, i) => i).filter((i) => returnable(s, this.host.world, i));
     const w = this.host.world;
+    const buy = th.members.length ? `<div class="bribes"><h3>逐个劝退</h3>${th.members.map((m) => {
+      const r = coalitionResolve(s, w, s.player, m);
+      const cost = bribeCost(s, w, s.player, m);
+      const can = r <= BRIBE_RESOLVE_MAX;
+      return `<div class="row">${chip(s.nations[m].color)}${nm(s, m)}<small class="muted">参战意愿 ${r}${can ? '' : '，恨你入骨'}</small>${can ? `<button class="btn tiny" data-a="bribe" data-id="${m}" ${me.gold < cost ? 'disabled' : ''} title="退出合纵，两年内不再加入；正交战的就此罢兵">劝退 · ${cost} 金</button>` : ''}</div>`;
+    }).join('')}<p class="muted small">意愿 ${BRIBE_RESOLVE_MAX} 以下的可以花钱劝退：退出合纵、两年内不再加入，正与你交战的就此罢兵停战。越恨你、兵越多、与你接壤的越坚决。</p></div>` : '';
     const situation = th.members.length
       ? `<p><b>合纵抗你：</b>${people(th.members)}。</p><p>合纵兵力约 ${formatTroops(th.ours)}，你方（盟友算一半）约 ${formatTroops(th.theirs)}。${th.strong ? `<b class="down">兵力足以来伐</b>，恶名到 ${COALITION_STRIKE} 就会动手。` : `兵力不及你方九成，眼下不敢来伐。`}恶名降到 ${COALITION_BREAK} 以下合纵自散，约需 ${months(COALITION_BREAK)} 个月。</p>`
       : th.likely.length >= 2 ? `<p>恶名到 ${COALITION_FORM} 时，这些对你心怀怨恨的国家会结成合纵：${people(th.likely)}。</p>`
@@ -635,6 +695,7 @@ export class UI {
       <div class="meter"><i style="width:${Math.min(100, inf)}%"></i><em style="left:${COALITION_BREAK}%">${COALITION_BREAK} 合纵散</em><em style="left:${COALITION_FORM}%">${COALITION_FORM} 结合纵</em><em style="left:${COALITION_STRIKE}%">${COALITION_STRIKE} 来伐</em></div>
       <p>恶名 <b>${Math.round(inf)}</b>，每月自然降 ${INFAMY_DECAY}。攻城夺地会涨恶名，有宣称的减半；国策也会影响。</p>
       ${situation}
+      ${buy}
       <h3>怎么降恶名</h3>
       <ul><li>不急着扩张，等它自然下降。</li><li>先宣称再开战，夺城所涨恶名减半。</li><li>给怨恨你的国家赠礼，好感回到 -25 以上就不会加入合纵。</li><li>归还议和割来、尚未化为本土的城邑，退回当初所涨的恶名。</li></ul>
       ${ret.length ? `<div class="returns">${ret.map((i) => `<div class="row">${esc(w.provs[i].name)}<small class="muted">归还${nm(s, s.provs[i].prev!)} · 恶名 -${Math.round(Math.min(inf, s.provs[i].dev * 3))}</small><button class="btn tiny" data-a="return-city" data-id="${i}">归还</button></div>`).join('')}</div>` : '<p class="muted small">眼下没有可以归还的城邑。</p>'}
@@ -724,6 +785,7 @@ export class UI {
       <dl class="facts"><dt>对你好感</dt><dd class="${op < 0 ? 'down' : 'up'}">${op > 0 ? '+' : ''}${op}</dd><dt>兵力</dt><dd>约 ${formatTroops(n.troops)}</dd>
       <dt>疆域</dt><dd>${(realmShare(s, w, id) * 100).toFixed(1)}%</dd><dt>盟友</dt><dd>${alliesOf(s, id).map((a) => nm(s, a)).join('、') || '无'}</dd>
       <dt>性格</dt><dd title="${TEMPER[n.ai]?.[1] ?? ''}">${TEMPER[n.ai]?.[0] ?? '—'}<small class="muted"> ${TEMPER[n.ai]?.[1] ?? ''}</small></dd></dl>
+      ${(() => { const ag = agendaOf(s, w, id); return ag ? `<p class="agenda"><b>议程</b>${esc(ag.title)}<small class="muted">（盯着${ag.provs.map((x) => esc(w.provs[x].name)).join('、')}）</small></p>` : ''; })()}
       ${traitLine(s, id)}
       <div class="build">${rows.join('')}</div>`;
   }
@@ -852,6 +914,12 @@ export class UI {
           actions = `<button class="btn primary" data-a="ev-ok">好</button>`;
         }
         break;
+      }
+      case 'doctrine': {
+        const f = s.nations[e.fallen];
+        body = `<h2>${esc(f.full)}已亡 · 定下一步方针</h2><p>灭国之后，选一个方向作为接下来一年的重心。一年后可在下次灭国时再选。</p>
+          <div class="doctrines">${(Object.keys(DOCTRINES) as DoctrineKey[]).map((k) => `<button class="btn wide" data-a="doctrine" data-id="${k}"><b>${DOCTRINES[k].name}</b><small>${DOCTRINES[k].what}</small></button>`).join('')}</div>`;
+        actions = `<button class="btn ghost" data-a="ev-ok">暂不定方针</button>`; break;
       }
       case 'coalitionWarn':
         body = `<h2>合纵之师厉兵秣马</h2><p>${e.members.map((m) => chip(s.nations[m].color) + nm(s, m)).join('、')}兵力已足，恶名再涨到 ${COALITION_STRIKE} 便要共伐你。</p><p class="muted">现在恶名 ${Math.round(s.nations[s.player].infamy)}。可以暂缓扩张、给他们赠礼，或归还新得的城邑。</p>`;
@@ -991,6 +1059,7 @@ export class UI {
       case 'scen-go': this.menuScenario = id; setScenario(id); if (!PLAYABLE.includes(this.menuPick)) this.menuPick = PLAYABLE[0]; this.page = 'nation'; this.renderFront(); return;
       case 'audio-pref': this.host.audioPref(id as 'music' | 'effects', true); this.renderFront(); return;
       case 'hint-pref': { const pr = hintPrefs(); pr.off = !pr.off; if (!pr.off) pr.seen = []; storeHints(pr); this.renderFront(); return; }
+      case 'slow-pref': storeSlow(!slowPref()); this.renderFront(); return;
       case 'load-slot': this.host.continueGame(Number(id)); return;
       case 'prologue-go': {
         document.body.classList.remove('on-front', 'front-blur', 'in-prologue'); this.closeModal();
@@ -1070,6 +1139,8 @@ export class UI {
       case 'ev-yes': this.resolveEvent(s, true); break;
       case 'ev-no': this.resolveEvent(s, false); break;
       case 'ev-ok': this.resolveEvent(s, true); break;
+      case 'doctrine': chooseDoctrine(s, id as DoctrineKey); this.resolveEvent(s, true); this.toast(`方针「${DOCTRINES[id as DoctrineKey].name}」，一年为期。`, 'ok'); break;
+      case 'bribe': { const r = bribeOut(s, w, id); this.toast(r.ok ? `已劝退${s.nations[id].name}，花去 ${r.cost} 金。` : r.why!, r.ok ? 'ok' : 'bad'); this.sig = ''; if (this.modal.querySelector('.infamy')) this.showInfamy(s); break; }
       case 'ev-goto': { const p = Number(id); this.resolveEvent(s, true); this.host.focusProv(p); this.host.select(p); break; }
       case 'end-stay': this.closeModal(); this.sig = ''; this.toast('结局年表可随时从顶栏“结局 · 回顾”或菜单（☰）重新打开。'); break;
       case 'end-review': if (s.ended) this.showEnd(s); break;
