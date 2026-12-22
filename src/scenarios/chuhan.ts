@@ -46,6 +46,76 @@ export const CHUHAN: ScenarioDef = {
       lines: ['攻城快四成', '代价：扩张恶名多两成'],
       attack: 1.4, infamy: 1.2, coreMonths: 24, allyWill: 0, defense: 1,
     },
+    qi: {
+      name: '田氏宗强',
+      lines: ['守城强两成', '兵力回复快一成', '代价：扩张恶名多一成'],
+      attack: 1, infamy: 1.1, coreMonths: 24, allyWill: 0, defense: 1.2, regen: 1.1,
+    },
+    zhao: {
+      name: '井陉天险',
+      lines: ['守城强两成五', '代价：攻城慢一成'],
+      attack: 0.9, infamy: 1, coreMonths: 24, allyWill: 0, defense: 1.25,
+    },
+    yan: {
+      name: '北地边骑',
+      lines: ['攻城快两成', '代价：地广人稀，收入少一成'],
+      attack: 1.2, infamy: 1, coreMonths: 24, allyWill: 0, defense: 1, income: 0.9,
+    },
+    wei: {
+      name: '河东富庶',
+      lines: ['收入多两成', '代价：守城弱一成'],
+      attack: 1, infamy: 1, coreMonths: 24, allyWill: 0, defense: 0.9, income: 1.2,
+    },
+    jiujiang: {
+      name: '骁将英布',
+      lines: ['攻城快三成', '代价：扩张恶名多两成'],
+      attack: 1.3, infamy: 1.2, coreMonths: 24, allyWill: 0, defense: 1,
+    },
+    yong: {
+      name: '秦降将',
+      lines: ['守城强一成五'],
+      attack: 1, infamy: 1, coreMonths: 24, allyWill: 0, defense: 1.15,
+    },
+    sai: {
+      name: '秦降将',
+      lines: ['守城强一成五'],
+      attack: 1, infamy: 1, coreMonths: 24, allyWill: 0, defense: 1.15,
+    },
+    di: {
+      name: '秦降将',
+      lines: ['守城强一成五'],
+      attack: 1, infamy: 1, coreMonths: 24, allyWill: 0, defense: 1.15,
+    },
+    yin: {
+      name: '项王所封',
+      lines: ['守城强一成五'],
+      attack: 1, infamy: 1, coreMonths: 24, allyWill: 0, defense: 1.15,
+    },
+    henan: {
+      name: '项王所封',
+      lines: ['守城强一成五'],
+      attack: 1, infamy: 1, coreMonths: 24, allyWill: 0, defense: 1.15,
+    },
+    hann: {
+      name: '项王所封',
+      lines: ['守城强一成五'],
+      attack: 1, infamy: 1, coreMonths: 24, allyWill: 0, defense: 1.15,
+    },
+    hengshan: {
+      name: '项王所封',
+      lines: ['守城强一成五'],
+      attack: 1, infamy: 1, coreMonths: 24, allyWill: 0, defense: 1.15,
+    },
+    linjiang: {
+      name: '项王所封',
+      lines: ['守城强一成五'],
+      attack: 1, infamy: 1, coreMonths: 24, allyWill: 0, defense: 1.15,
+    },
+    nanyue: {
+      name: '岭南险远',
+      lines: ['守城强三成'],
+      attack: 1, infamy: 1, coreMonths: 24, allyWill: 0, defense: 1.3,
+    },
   },
   seeds: [
     // 汉

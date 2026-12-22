@@ -52,6 +52,46 @@ export const SUIMO: ScenarioDef = {
       lines: ['扩张恶名少一半', '敌国盟友更不敢来援', '代价：不忍苛民，攻城慢一成'],
       attack: 0.9, infamy: 0.5, coreMonths: 18, allyWill: -20, defense: 1,
     },
+    qinxue: {
+      name: '陇西劲旅',
+      lines: ['攻城快三成', '代价：残暴少恩，扩张恶名多两成'],
+      attack: 1.3, infamy: 1.2, coreMonths: 24, allyWill: 0, defense: 1,
+    },
+    liangxiao: {
+      name: '梁室旧胄',
+      lines: ['扩张恶名少四成', '新地一年化为本土', '代价：诸将擅权，兵力上限少一成'],
+      attack: 1, infamy: 0.6, coreMonths: 12, allyWill: 0, defense: 1, cap: 0.9,
+    },
+    wu: {
+      name: '江淮义子',
+      lines: ['兵力回复快两成五', '守城强一成', '代价：收入少一成'],
+      attack: 1, infamy: 1, coreMonths: 24, allyWill: 0, defense: 1.1, regen: 1.25, income: 0.9,
+    },
+    dingyang: {
+      name: '突厥为援',
+      lines: ['攻城快两成'],
+      attack: 1.2, infamy: 1, coreMonths: 24, allyWill: 0, defense: 1,
+    },
+    shuo: {
+      name: '依附突厥',
+      lines: ['守城强两成'],
+      attack: 1, infamy: 1, coreMonths: 24, allyWill: 0, defense: 1.2,
+    },
+    lianglg: {
+      name: '河西豪族',
+      lines: ['守城强两成'],
+      attack: 1, infamy: 1, coreMonths: 24, allyWill: 0, defense: 1.2,
+    },
+    chu: {
+      name: '鄱阳称帝',
+      lines: ['守城强一成五'],
+      attack: 1, infamy: 1, coreMonths: 24, allyWill: 0, defense: 1.15,
+    },
+    yan: {
+      name: '幽州精骑',
+      lines: ['攻城快一成五'],
+      attack: 1.15, infamy: 1, coreMonths: 24, allyWill: 0, defense: 1,
+    },
   },
   seeds: [
     // 李渊

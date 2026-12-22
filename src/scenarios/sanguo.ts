@@ -47,6 +47,31 @@ export const SANGUO: ScenarioDef = {
       lines: ['攻城快三成五', '代价：羌胡杂处，扩张恶名多一成'],
       attack: 1.35, infamy: 1.1, coreMonths: 24, allyWill: 0, defense: 1,
     },
+    yi: {
+      name: '天府之国',
+      lines: ['收入多三成', '守城强一成五', '代价：暗弱无断，攻城慢两成'],
+      attack: 0.8, infamy: 1, coreMonths: 24, allyWill: 0, defense: 1.15, income: 1.3,
+    },
+    zhang: {
+      name: '五斗米道',
+      lines: ['守城强两成五'],
+      attack: 1, infamy: 1, coreMonths: 24, allyWill: 0, defense: 1.25,
+    },
+    jingnan: {
+      name: '各自为守',
+      lines: ['守城弱一成'],
+      attack: 1, infamy: 1, coreMonths: 24, allyWill: 0, defense: 0.9,
+    },
+    jiao: {
+      name: '交州安乐',
+      lines: ['收入多两成'],
+      attack: 1, infamy: 1, coreMonths: 24, allyWill: 0, defense: 1, income: 1.2,
+    },
+    liao: {
+      name: '辽东悬远',
+      lines: ['守城强两成'],
+      attack: 1, infamy: 1, coreMonths: 24, allyWill: 0, defense: 1.2,
+    },
   },
   seeds: [
     // 曹操：河北、中原、关中、荆北

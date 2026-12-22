@@ -34,6 +34,51 @@ export const WARRING: ScenarioDef = {
       lines: ['攻城快三成', '扩张恶名少四成', '新地一年化为本土', '敌国盟友更不敢来援', '代价：严刑峻法，收入少一成'],
       attack: 1.3, infamy: 0.6, coreMonths: 12, allyWill: -30, defense: 1, income: 0.9,
     },
+    zhao: {
+      name: '胡服骑射',
+      lines: ['攻城快两成半', '兵力回复快一成', '代价：收入少一成'],
+      attack: 1.25, infamy: 1, coreMonths: 24, allyWill: 0, defense: 1, regen: 1.1, income: 0.9,
+    },
+    chu: {
+      name: '地方五千里',
+      lines: ['兵力上限多两成', '代价：封君坐大，攻城慢一成'],
+      attack: 0.9, infamy: 1, coreMonths: 24, allyWill: 0, defense: 1, cap: 1.2,
+    },
+    qi: {
+      name: '鱼盐之利',
+      lines: ['收入多两成五', '代价：久不习战，攻城慢一成半'],
+      attack: 0.85, infamy: 1, coreMonths: 24, allyWill: 0, defense: 1, income: 1.25,
+    },
+    wei: {
+      name: '魏武卒',
+      lines: ['守城强两成', '攻城快一成', '代价：武卒费重，收入少一成'],
+      attack: 1.1, infamy: 1, coreMonths: 24, allyWill: 0, defense: 1.2, income: 0.9,
+    },
+    han: {
+      name: '劲弩利剑',
+      lines: ['守城强三成', '代价：四战之地，兵力上限少一成'],
+      attack: 1, infamy: 1, coreMonths: 24, allyWill: 0, defense: 1.3, cap: 0.9,
+    },
+    yan: {
+      name: '黄金台',
+      lines: ['兵力回复快两成', '新地一年化为本土', '代价：偏处北陲，收入少一成'],
+      attack: 1, infamy: 1, coreMonths: 12, allyWill: 0, defense: 1, regen: 1.2, income: 0.9,
+    },
+    zhou: {
+      name: '天子守府',
+      lines: ['守城强三成'],
+      attack: 1, infamy: 1, coreMonths: 24, allyWill: 0, defense: 1.3,
+    },
+    lu: {
+      name: '周礼尽在',
+      lines: ['守城强两成'],
+      attack: 1, infamy: 1, coreMonths: 24, allyWill: 0, defense: 1.2,
+    },
+    wey: {
+      name: '濮阳小邦',
+      lines: ['守城强两成'],
+      attack: 1, infamy: 1, coreMonths: 24, allyWill: 0, defense: 1.2,
+    },
   },
   seeds: [
   // 秦
