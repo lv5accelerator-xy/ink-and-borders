@@ -8,7 +8,7 @@ import {
   monthlyIncome, nameOf, overextension, peaceAcceptable, peaceCost, provinceCost, realmShare, recruit, refuseCall,
   retreat, sendGift, sideOf, troopCap, troopRegen, momentumOf, traitOf, MOMENTUM_STEP, TICKS_PER_MONTH, truceUntil, warScore, warsOf, reinforce, recallGuard, incomingAttacks, rivalsOf, guardCap, guardTotal,
   featureOf,
-  generalsOf, generalOf, assignGeneral, unpinGeneral, supplyHops, supplyMult, SUPPLY_FREE, type Attack,
+  generalsOf, generalOf, postOf, assignGeneral, unpinGeneral, supplyHops, supplyMult, SUPPLY_FREE, type Attack,
 } from './sim';
 import { formatTroops } from './render';
 import { GOALS, rewardText, type GoalDef } from './goals';
@@ -97,7 +97,8 @@ function nm(s: State, id: string, full = false) {
 
 /** 按近来的推进速度估算还要多久破城。 */
 export function etaText(a: Attack) {
-  const r = a.rate ?? 0;
+  // rate 是从 0 起算的滑动平均（每刻权重 0.05），除以已累积的权重，开战头一个月才不会偏慢
+  const r = (a.rate ?? 0) / (1 - Math.pow(0.95, Math.max(1, a.age ?? 1)));
   if (r <= 0.00002 || a.progress <= 0) return '';
   const m = (1 - a.progress) / r / TICKS_PER_MONTH;
   return m < 1 ? ' · 不足一月' : m > 24 ? '' : ` · 约${Math.round(m)}月`;
@@ -466,7 +467,8 @@ export class UI {
       const g = s.provs[a.target].guard;
       const auto = (s.defendRatio ?? 0) > 0;
       const gn = generalOf(s, { kind: 'prov', p: a.target });
-      set(`thr-${a.id}`, `${formatTroops(a.troops)} · ${Math.floor(a.progress * 100)}%${etaText(a)}${gn ? ` · ${gn.nm}坐镇` : ''}${g > 0 ? ` · ${auto ? '守土已派' : '驻'} ${formatTroops(g)}` : auto ? ' · 守土待派' : ''}`);
+      const text = `${formatTroops(a.troops)} · ${Math.floor(a.progress * 100)}%${etaText(a)}${gn ? ` · ${gn.nm}坐镇` : ''}${g > 0 ? ` · ${auto ? '守土已派' : '驻'} ${formatTroops(g)}` : auto ? ' · 守土待派' : ''}`;
+      set(`thr-${a.id}`, text); set(`inc-${a.id}`, text); // 左栏告急与城邑面板各一处
     }
     const sel = this.host.selected;
     if (sel >= 0) { set('v-guard', s.provs[sel].controller === s.player ? `${formatTroops(s.provs[sel].guard)} / ${formatTroops(guardCap(s, this.host.world, sel))}` : formatTroops(s.provs[sel].guard)); set('v-def', `约 ${formatTroops(defenseOf(s, this.host.world, sel))}`); }
@@ -516,7 +518,7 @@ export class UI {
 
     const myGens = generalsOf(s, s.player);
     const gensHtml = myGens.length ? `<div class="card gens"><h3 title="名将自动随最大一路进攻或去守最危急的城；在城邑面板里可以亲自安排">名将</h3>${myGens.map((g) => {
-      const p = s.posts?.[g.id];
+      const p = postOf(s, g);
       const where = !p ? '待命' : p.kind === 'atk' ? `督战 · ${esc(w.provs[s.attacks.find((a) => a.id === p.id)?.target ?? 0].name)}` : `坐镇 · ${esc(w.provs[p.p].name)}`;
       return `<div class="row" title="${esc(g.bio)}"><b>${esc(g.nm)}</b><small class="lv">${GENERAL_KIND[g.kind]} +${Math.round(g.v * 100)}%</small><small class="muted">${where}</small>
         ${s.pinned?.[g.id] ? `<button class="btn tiny" data-a="gen-auto" data-id="${g.id}" title="交还自动调度">自动</button>` : ''}</div>`;
@@ -611,7 +613,7 @@ export class UI {
     }
     if (pr.controller === s.player) {
       const inc = incomingAttacks(s, p);
-      if (inc.length) parts.push(`<div class="alarm-box"><b>敌军来犯</b>${inc.map((a) => `<div class="row">${chip(s.nations[a.by].color)}${nm(s, a.by)}<span class="mono" id="thr-${a.id}"></span></div>`).join('')}</div>`);
+      if (inc.length) parts.push(`<div class="alarm-box"><b>敌军来犯</b>${inc.map((a) => `<div class="row">${chip(s.nations[a.by].color)}${nm(s, a.by)}<span class="mono" id="inc-${a.id}"></span></div>`).join('')}</div>`);
       parts.push(`<button class="btn ${inc.length ? 'primary' : ''} wide" data-a="reinforce" data-id="${p}" title="把兵派到这座城驻守；驻军守城比分散在全国更顶用">增援 · 派兵 <span id="v-send3">${formatTroops(s.nations[s.player].troops * this.host.ratio)}</span></button>`);
       if (pr.guard > 0) parts.push(`<button class="btn wide" data-a="recall" data-id="${p}" title="${inc.length ? '受攻时撤出折损两成' : '全数撤回'}">撤回驻军</button>`);
       if (returnable(s, this.host.world, p)) parts.push(`<button class="btn wide" data-a="return-city" data-id="${p}" title="归还议和割来、尚未化为本土的城邑：退回当初所涨的恶名，原主好感大增">归还${nm(s, pr.prev!)} · 恶名 -${Math.round(Math.min(s.nations[s.player].infamy, pr.dev * 3))}</button>`);

@@ -52,6 +52,7 @@ export function migrateMap(st: State, provIds?: string[]): State {
   if (st.lent) st.lent = st.lent.map(map).filter((i) => i >= 0);
   if (st.chronicle) st.chronicle = st.chronicle.filter((c) => (c.prov = map(c.prov)) >= 0);
   if (st.ach) st.ach.siege = null;
+  if (st.ach?.coal) for (const k of Object.keys(st.ach.coal)) st.ach.coal[k] = st.ach.coal[k].map(map).filter((i) => i >= 0);
   st.events = []; // 待处理的事件里也有城邑序号，搬家时一并放下
   st.posts = {}; st.pinned = {}; // 名将的去处也按序号记着，重新调度
   st.mapVersion = (st.mapVersion ?? 1) + 1;

@@ -1360,4 +1360,65 @@ describe('generals, supply and save migration', () => {
     expect(m.provs[ids.indexOf('juyan')].owner).toBe(null);
     sc.setScenario('warring');
   });
+
+  test('a general replaced by the player goes back to automatic dispatch', async () => {
+    const sc = await import('../src/scenario');
+    const { buildWorld } = await import('../src/world');
+    const sim = await import('../src/sim');
+    sc.setScenario('sanguo');
+    const w = buildWorld();
+    const s = sim.newGame(w, 'wei', 'normal');
+    const ye = w.byId.get('ye')!;
+    sim.assignGeneral(s, 'zhangliao', { kind: 'prov', p: ye });
+    sim.assignGeneral(s, 'caoren', { kind: 'prov', p: ye });
+    expect(s.posts?.caoren).toEqual({ kind: 'prov', p: ye });
+    expect(s.pinned?.caoren).toBe(true);
+    expect(s.posts?.zhangliao).toBe(null);
+    expect(s.pinned?.zhangliao).toBeUndefined();
+    sc.setScenario('warring');
+  });
+
+  test('a post that no longer holds reads as idle', async () => {
+    const sc = await import('../src/scenario');
+    const { buildWorld } = await import('../src/world');
+    const sim = await import('../src/sim');
+    sc.setScenario('warring');
+    const w = buildWorld();
+    const s = sim.newGame(w, 'qin', 'normal');
+    const g = sim.generalsOf(s, 'qin').find((x) => x.id === 'baiqi')!;
+    s.attacks.push({ id: 999, by: 'qin', target: w.byId.get('changping')!, troops: 5000, progress: 0 });
+    sim.assignGeneral(s, 'baiqi', { kind: 'atk', id: 999 });
+    expect(sim.postOf(s, g)).toEqual({ kind: 'atk', id: 999 });
+    sim.retreat(s, 999);
+    expect(sim.postOf(s, g)).toBe(null);
+    const xy = w.byId.get('xianyang')!;
+    sim.assignGeneral(s, 'baiqi', { kind: 'prov', p: xy });
+    s.provs[xy].controller = 'zhao';
+    expect(sim.postOf(s, g)).toBe(null);
+  });
+
+  test('time to capture is right from the first ticks of an attack', async () => {
+    const { etaText } = await import('../src/ui');
+    // 匀速推进，每刻 1/120，即全程 4 个月；滑动平均与 stepAttacks 相同
+    const a = { id: 1, by: 'qin', target: 0, troops: 1, progress: 0, rate: 0, age: 0 };
+    for (let i = 0; i < 3; i++) { a.progress += 1 / 120; a.rate = a.rate * 0.95 + (1 / 120) * 0.05; a.age++; }
+    expect(etaText(a)).toBe(' · 约4月');
+  });
+
+  test('cities noted for the coalition achievement move with the map', async () => {
+    const sc = await import('../src/scenario');
+    const { buildWorld } = await import('../src/world');
+    const sim = await import('../src/sim');
+    const { migrateMap } = await import('../src/save');
+    sc.setScenario('sanguo');
+    const w = buildWorld();
+    const s = sim.newGame(w, 'shu', 'normal');
+    const ids = sc.SEEDS.map((r) => r[0]);
+    // 存档名单倒序，并多一座现已删去的城
+    const oldIds = [...ids].reverse().concat('gone');
+    s.provs = [...s.provs].reverse().concat({ ...s.provs[0] });
+    s.ach = { coal: { 5: [oldIds.indexOf('xiakou'), oldIds.indexOf('gone')] } };
+    expect(migrateMap(s, oldIds).ach?.coal).toEqual({ 5: [ids.indexOf('xiakou')] });
+    sc.setScenario('warring');
+  });
 });
