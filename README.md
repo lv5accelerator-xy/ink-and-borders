@@ -221,6 +221,7 @@ npm run build:map -- /path/to/xian-emperor-simulator   # 重建地图数据
 ## 文档
 
 - [素材与数据来源](CREDITS.md)
+- [AI 协作与留痕规则](AGENTS.md)
 
 ## 授权
 
