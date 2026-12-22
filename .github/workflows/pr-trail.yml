@@ -1,0 +1,28 @@
+name: 留痕检查
+
+# 只读取 PR 说明和提交信息，规则见 AGENTS.md。改完 PR 说明会自动重跑。
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-trail-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  trail:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: node .github/scripts/pr-trail.mjs
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
