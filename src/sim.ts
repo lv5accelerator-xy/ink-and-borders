@@ -1676,12 +1676,17 @@ function postValid(s: State, g: GeneralDef, p: Post | null | undefined) {
   if (p.kind === 'atk') return s.attacks.some((a) => a.id === p.id && a.by === g.nation);
   return s.provs[p.p]?.controller === g.nation;
 }
-/** 玩家亲自安排名将。post 为 null 即召回待命。 */
+/** 名将此刻的去处；进攻已结束、城已失守而还没重新调度时算待命。 */
+export function postOf(s: State, g: GeneralDef): Post | null {
+  const p = s.posts?.[g.id];
+  return p && postValid(s, g, p) ? p : null;
+}
+/** 玩家亲自安排名将；原在那里的名将让位，交还自动调度。post 为 null 即召回待命。 */
 export function assignGeneral(s: State, id: string, post: Post | null) {
   const g = generalsOf(s, s.player).find((x) => x.id === id);
   if (!g) return;
   s.posts ??= {}; s.pinned ??= {};
-  if (post) for (const o of generalsOf(s, s.player)) if (o.id !== id && samePost(s.posts[o.id], post)) s.posts[o.id] = null;
+  if (post) for (const o of generalsOf(s, s.player)) if (o.id !== id && samePost(s.posts[o.id], post)) { s.posts[o.id] = null; delete s.pinned[o.id]; }
   s.posts[id] = post; s.pinned[id] = true;
 }
 export function unpinGeneral(s: State, id: string) { if (s.pinned) delete s.pinned[id]; }
