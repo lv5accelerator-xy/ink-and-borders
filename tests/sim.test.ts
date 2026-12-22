@@ -184,7 +184,7 @@ describe('playing Qin', () => {
     expect(traitOf(asQin, 'qin').attack).toBeGreaterThan(traitOf(asZhao, 'qin').attack);
     expect(traitOf(asZhao, 'qin').attack).toBeGreaterThan(1);
     expect(traitOf(asQin, 'qin').infamy).toBeLessThan(traitOf(asZhao, 'qin').infamy);
-    expect(traitOf(asQin, 'zhao').attack).toBe(1);
+    expect(traitOf(asQin, 'zhao').attack).toBe(1.125); // 赵「胡服骑射」电脑执掌时减半
   });
 
   test('a big Qin army takes Changping quickly and is paid for it', () => {
