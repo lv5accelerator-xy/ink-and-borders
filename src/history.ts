@@ -1,7 +1,7 @@
 // 剧本历史事件：到了史实年份、形势也对得上时触发一次。
 // 由 who 一方决定；你执掌 who 时会先问你，电脑执掌时照史实（或按 aiYes）办。
 import type { World } from './world';
-import { SEEDS } from './scenario';
+import { SCENARIO, SEEDS } from './scenario';
 import {
   type State, allied, atWar, warBetween, sideOf, joinWar, makeAlliance, breakAlliance, addOpinion,
   hasClaim, log, provName, troopCap, cessionPlan, lendJing, lendJingTerms, refuseLendJing,
@@ -373,8 +373,38 @@ export const HISTORY: HistDef[] = [
   },
 ];
 
+/** 君位更替：到了年份，该国改换君主名号或国号。 */
+export function runSuccessions(s: State) {
+  s.scripted ??= {};
+  for (const d of SCENARIO.successions ?? []) {
+    const k = 'succ:' + d.key;
+    if (s.scripted[k] !== undefined || s.month < d.at) continue;
+    const n = s.nations[d.id];
+    if (!n?.alive || (d.aiOnly && d.id === s.player)) { s.scripted[k] = -1; continue; }
+    if (d.after) {
+      const at = s.scripted[d.after];
+      if (at === undefined) continue; // 那件史事还没到
+      if (at < 0 || s.histNo?.includes(d.after)) { s.scripted[k] = -1; continue; }
+    }
+    if (d.holds && !d.holds.some((id) => { const i = SEEDS.findIndex((r) => r[0] === id); return i >= 0 && s.provs[i].owner === d.id; })) {
+      if (s.month >= d.at + 36) s.scripted[k] = -1;
+      continue;
+    }
+    s.scripted[k] = s.month;
+    const was = n.full;
+    if (d.full) n.full = d.full;
+    if (d.name) n.name = d.name;
+    log(s, `君位更替：${d.text}`, 'info');
+    if (d.id === s.player) {
+      annal(s, d.full ? `${was}之后，${n.full}继位${d.name ? `，国号${d.name}` : ''}` : `${n.full}改国号为${d.name}`);
+      s.events.push({ id: s.nextId++, kind: 'succession', nation: d.id, was, text: d.text });
+    }
+  }
+}
+
 /** 每月检查一次本剧本的历史事件。 */
 export function runHistory(s: State, w: World) {
+  runSuccessions(s);
   s.scripted ??= {};
   for (const def of HISTORY) {
     if (def.scenario !== s.scenario || s.scripted[def.key] !== undefined) continue;

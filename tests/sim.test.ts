@@ -1245,3 +1245,55 @@ describe('v0.18: 推荐势力、议程、方针、劝退合纵', () => {
     expect(bribeOut(s, world, 'chu').ok).toBe(false);
   });
 });
+
+describe('successions and province features', () => {
+  test('玄武门之变 renames 唐 to 李世民; 曹操 dies in 220', async () => {
+    const sc = await import('../src/scenario');
+    const { buildWorld } = await import('../src/world');
+    const { newGame } = await import('../src/sim');
+    const { runSuccessions } = await import('../src/history');
+    sc.setScenario('suimo');
+    let w = buildWorld();
+    let s = newGame(w, 'xia', 'normal');
+    s.month = 113; runSuccessions(s);
+    expect(s.nations.tang.full).toBe('李渊'); // 玄武门之变还没发生
+    s.scripted!.xuanwu = 113; s.month = 114; runSuccessions(s);
+    expect(s.nations.tang.full).toBe('李世民');
+    // 王世充篡隋只在电脑执掌隋时发生
+    s.month = 30; runSuccessions(s);
+    expect(s.nations.sui.full).toBe('王世充');
+    expect(s.nations.sui.name).toBe('郑');
+    s = newGame(w, 'sui', 'normal'); s.month = 30; runSuccessions(s);
+    expect(s.nations.sui.full).toBe('隋室');
+    sc.setScenario('sanguo');
+    w = buildWorld();
+    s = newGame(w, 'wei', 'normal'); s.events = [];
+    s.month = 144; runSuccessions(s);
+    expect(s.nations.wei.full).toBe('曹丕');
+    expect(s.events.some((e) => e.kind === 'succession')).toBe(true);
+    sc.setScenario('warring');
+  });
+
+  test('features add income, regen and attack only while owned and held', async () => {
+    const sc = await import('../src/scenario');
+    const { buildWorld } = await import('../src/world');
+    const { newGame, monthlyIncome, featureCount, featureOf, attackMult } = await import('../src/sim');
+    sc.setScenario('suimo');
+    const w = buildWorld();
+    const s = newGame(w, 'tang', 'normal');
+    const luokou = w.byId.get('luokou')!;
+    expect(featureOf(s, luokou)).toBe('granary');
+    const hd = w.byId.get('hedong')!;
+    s.provs[hd].owner = s.provs[hd].controller = 'tang';
+    const base = featureCount(s, 'tang', 'salt');
+    const inc = monthlyIncome(s, 'tang');
+    s.provs[hd].controller = 'sui';
+    expect(featureCount(s, 'tang', 'salt')).toBe(base - 1);
+    expect(monthlyIncome(s, 'tang')).toBeLessThan(inc);
+    const a0 = attackMult(s, 'tang');
+    const my = w.byId.get('mayi')!;
+    s.provs[my].owner = s.provs[my].controller = 'tang';
+    expect(attackMult(s, 'tang')).toBeGreaterThan(a0);
+    sc.setScenario('warring');
+  });
+});

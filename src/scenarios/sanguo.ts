@@ -27,6 +27,13 @@ export const SANGUO: ScenarioDef = {
     { id: 'liao', name: '辽', full: '公孙康', color: '#6f7f8f', capital: 'xiangping', ai: 'cau', minor: true, blurb: '' },
   ],
   recommend: { id: 'wei', why: '地广兵多，只差渡江一战，容错最大' },
+  features: { wuwei: 'horse', anding: 'horse', dai: 'horse', hedong: 'salt', beihai: 'salt', jiangzhou: 'salt', xu: 'granary', shouchun: 'granary', ye: 'metro', luoyang: 'metro', chengdu: 'metro', xiangyang: 'metro', changan: 'metro' },
+  successions: [
+    { key: 'caoPi', id: 'wei', at: 144, full: '曹丕', text: '曹操薨于洛阳，世子曹丕嗣位，旋受汉禅称帝。' },
+    { key: 'liuBeiDi', id: 'shu', at: 160, name: '汉', holds: ['chengdu'], text: '刘备于成都称帝，国号汉。' },
+    { key: 'liuShan', id: 'shu', at: 183, full: '刘禅', text: '刘备崩于永安，太子刘禅即位。' },
+    { key: 'caoRui', id: 'wei', at: 220, full: '曹叡', text: '曹丕崩，太子曹叡即位。' },
+  ],
   passes: { jiameng: '剑阁', dingjunshan: '阳平关', yongan: '白帝城', yiling: '夷陵', jieting: '街亭', ruxu: '濡须坞', hefei: '合肥', yanmen: '句注塞', youbeiping: '卢龙塞' },
   traits: {
     wei: {

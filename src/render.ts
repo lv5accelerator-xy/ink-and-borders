@@ -1,5 +1,8 @@
 // 画面：地形底图 + 按格子着色的疆域层 + 河流、城邑、国名与进攻箭头。
-import { BATTLES } from './scenario';
+import { BATTLES, SCENARIO, type FeatureKind } from './scenario';
+
+/** 地图上城名后的特性小字。 */
+const FEAT_GLYPH: Record<FeatureKind, string> = { horse: '·马', salt: '·盐', granary: '·仓', metro: '·都' };
 import { type State, allied, atWar, rivalsOf, warsOf } from './sim';
 import { type World, fillOrder } from './world';
 
@@ -396,7 +399,8 @@ export class Renderer {
       }
       if (!show(p.dev, isCap) && !g.wild) return;
       if (g.wild && z < 1.6) return;
-      const label = (BATTLES[g.id] ? '⚔' : '') + g.name;
+      const ft = SCENARIO.features?.[g.id];
+      const label = (BATTLES[g.id] ? '⚔' : '') + g.name + (ft && !g.name.endsWith(FEAT_GLYPH[ft].slice(-1)) ? FEAT_GLYPH[ft] : '');
       const lx = x + r * 2 + 1.5 / z;
       ctx.lineWidth = fs * 0.28;
       ctx.strokeStyle = 'rgba(20,14,8,0.8)';

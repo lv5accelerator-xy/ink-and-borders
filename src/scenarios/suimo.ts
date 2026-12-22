@@ -32,6 +32,13 @@ export const SUIMO: ScenarioDef = {
     { id: 'yan', name: '燕', full: '罗艺', color: '#4f9a3e', capital: 'zhuojun', ai: 'cau', minor: true, blurb: '' },
   ],
   recommend: { id: 'tang', why: '起兵太原、西取关中，有史事和目标领路' },
+  features: { wuwei: 'horse', mayi: 'horse', pingliang: 'horse', hedong: 'salt', yanzhou: 'salt', bajun: 'salt', luokou: 'granary', liyang: 'granary', pingyi: 'granary', daxing: 'metro', luoyang: 'metro', jiangdu: 'metro', chengdu: 'metro' },
+  successions: [
+    { key: 'xueRengao', id: 'qinxue', at: 19, full: '薛仁杲', text: '薛举病卒，其子薛仁杲嗣位。' },
+    { key: 'wangShichong', id: 'sui', at: 27, full: '王世充', name: '郑', aiOnly: true, text: '王世充废隋帝杨侗，自立为帝，国号郑。' },
+    { key: 'fuGongshi', id: 'wu', at: 79, full: '辅公祏', name: '宋', aiOnly: true, text: '杜伏威入朝长安，辅公祏据丹阳起兵，国号宋。' },
+    { key: 'shimin', id: 'tang', at: 113, after: 'xuanwu', full: '李世民', text: '秦王李世民即位，是为唐太宗。' },
+  ],
   passes: { hulao: '虎牢关', huoyi: '霍邑', shangluo: '武关', xinzhou: '瞿塘关', yiling: '夷陵', hanchuan: '阳平关', mayi: '雁门关', beiping: '卢龙塞', hedong: '蒲津关' },
   traits: {
     tang: {

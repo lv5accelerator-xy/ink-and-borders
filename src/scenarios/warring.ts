@@ -29,6 +29,7 @@ export const WARRING: ScenarioDef = {
   { id: 'wey', name: '卫', full: '卫国', color: '#b6895c', capital: 'puyang', ai: 'cau', minor: true, blurb: '' },
 ],
   recommend: { id: 'qin', why: '兵强国富，东出函谷的路线清楚，适合第一局' },
+  features: { dai: 'horse', yunzhong: 'horse', beidi: 'horse', anyi: 'salt', jimo: 'salt', wan: 'salt', shu: 'salt', chenggao: 'granary', linzi: 'metro', handan: 'metro', daliang: 'metro', tao: 'metro', xianyang: 'metro' },
   passes: { chenggao: '虎牢', shang: '武关', jiameng: '葭萌关', wu_: '巫关', hanzhong: '阳平关', yanmen: '句注塞', lingzhi: '卢龙塞', yuyu: '阏与' },
   traits: {
     qin: {

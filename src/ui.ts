@@ -1,5 +1,5 @@
 // 界面：开局、顶栏、城邑与外交面板、战争与议和、事件弹窗、结局。
-import { BATTLES, NATIONS, PLAYABLE, END_YEAR, SCENARIOS, battleYear, playableOf, scenarioById, setScenario, spanLabel, yearLabel } from './scenario';
+import { BATTLES, FEATURES, NATIONS, PLAYABLE, END_YEAR, SCENARIOS, battleYear, playableOf, scenarioById, setScenario, spanLabel, yearLabel } from './scenario';
 import {
   COST, RECRUIT_COST, graceLeft, remainingRivals, continueConquest, CLAIM_MONTHS, totalMonths, WIN_SHARE,
   type Building, type Difficulty, type PlayerEvent, type State, type War,
@@ -7,6 +7,7 @@ import {
   battleState, currentYear, cessionPlan, wouldSplit, claimPending, dateLabel, declareWar, inviteAlly, cedeProv, goalProgress, coalitionThreat, returnCity, COALITION_FORM, COALITION_STRIKE, COALITION_BREAK, INFAMY_DECAY, TECH, TECH_IDS, TECH_MAX, techCost, techLevel, upgradeTech, type TechId, defenseOf, fabricateClaim, hasClaim, joinWar, launchAttack, makeAlliance,
   monthlyIncome, nameOf, overextension, peaceAcceptable, peaceCost, provinceCost, realmShare, recruit, refuseCall,
   retreat, sendGift, sideOf, troopCap, troopRegen, momentumOf, traitOf, MOMENTUM_STEP, TICKS_PER_MONTH, truceUntil, warScore, warsOf, reinforce, recallGuard, incomingAttacks, rivalsOf, guardCap, guardTotal,
+  featureOf,
 } from './sim';
 import { formatTroops } from './render';
 import { GOALS, rewardText, type GoalDef } from './goals';
@@ -341,6 +342,8 @@ export class UI {
       <li><b>议程：</b>点别国城邑，外交面板会写出它的议程和盯着的城，电脑会优先照议程进攻。</li>
       <li><b>方针：</b>每灭一国可选一年为期的方针：休养生息（兵力回复快三成）、厉兵秣马（攻城快一成半）、怀柔远人（恶名降得快一倍，新地化为本土快半年）。</li>
       <li><b>劝退合纵：</b>恶名面板里列出合纵各国的参战意愿，意愿不高的可以花钱劝退。</li>
+      <li><b>地块特性：</b>地图上城名后标·马、·盐、·仓、·都。马场每处攻城 +4%，盐铁每月 +2 金，粮仓每处兵力回复 +8%，名都每月 +1.5 金、守备 +15%；须据有且未被占。</li>
+      <li><b>君位更替：</b>到了史实年份，诸国会换君主或国号，如曹操薨后曹丕嗣位、玄武门之变后李世民即位。</li>
       <li><b>告急降速：</b>两座以上城同时被攻打时自动降到 1×，设置里可以关。</li>
       <li><b>最后通牒：</b>电脑要打你之前，会先要你割一座边城。割了换两年停战，不割就立即开战。</li>
       <li><b>历史目标：</b>每个势力有三条历史目标，左栏「目标」看进度，达成有金钱、稳定、援兵、国力或降恶名的奖励。</li>
@@ -547,6 +550,7 @@ export class UI {
       ${occupied ? `<span class="tag bad">为${ctrl ? ctrl.full : '?'}所占</span>` : ''}
       ${pr.owner && !pr.core ? '<span class="tag">新附</span>' : ''}
       ${passOf(w, p) ? `<span class="tag" title="天险关隘：守备另加${Math.round((PASS_MULT - 1) * 10)}成">天险 · ${esc(passOf(w, p)!)}</span>` : ''}</div>`);
+    if (featureOf(s, p)) parts.push(`<p class="feat-line"><b>${esc(FEATURES[featureOf(s, p)!].name)}</b>${esc(FEATURES[featureOf(s, p)!].what)}（据有且未被占时生效）</p>`);
     if (pr.owner === s.player) parts.push(traitLine(s, s.player));
     const blds = (['city', 'fort', 'market'] as Building[]).filter((b) => pr[b]).map((b) => ({ city: '城池', fort: '关隘', market: '市集' })[b]);
     parts.push(`<dl class="facts"><dt>发展</dt><dd>${pr.dev}</dd><dt>地形</dt><dd>${terrainName(g.rough)}</dd>
@@ -914,6 +918,11 @@ export class UI {
           actions = `<button class="btn primary" data-a="ev-ok">好</button>`;
         }
         break;
+      }
+      case 'succession': {
+        const n = s.nations[e.nation];
+        body = `<h2>君位更替 · ${esc(n.full)}</h2><p class="muted">${esc(dateLabel(s.month))} · 史事</p><p>${esc(e.text)}</p><p class="muted">此后你执掌的是${esc(n.full)}${n.name ? `（${esc(n.name)}）` : ''}，国策与疆土照旧。</p>`;
+        actions = `<button class="btn primary" data-a="ev-ok">好</button>`; break;
       }
       case 'doctrine': {
         const f = s.nations[e.fallen];

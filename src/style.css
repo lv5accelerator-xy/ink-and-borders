@@ -460,3 +460,6 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .doctrines .btn small { color: var(--c-muted); font-size: var(--fs-sm); }
 .bribes .row { display: flex; align-items: center; gap: 6px; padding: 4px 0; border-top: 1px solid var(--c-line); }
 .bribes .row .btn { margin-left: auto; }
+
+.feat-line { margin: 6px 0; font-size: var(--fs-sm); color: var(--muted); line-height: 1.5; }
+.feat-line b { color: var(--c-cinnabar); margin-right: 6px; font-weight: 600; }

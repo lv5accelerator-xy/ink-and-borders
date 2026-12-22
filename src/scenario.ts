@@ -68,7 +68,22 @@ export interface ScenarioDef {
   recommend?: { id: string; why: string };
   /** 天险关隘：城邑 id → 关名。守备另加三成。 */
   passes?: Record<string, string>;
+  /** 君位更替：到 at 月（有 after 时须那件史事照史实发生）该国改换君主名号或国号。aiOnly：玩家执掌时不发生（篡位一类）。holds：须据有其中一城。 */
+  successions?: Succession[];
+  /** 地块特性：城邑 id → 特性。 */
+  features?: Record<string, FeatureKind>;
 }
+
+export interface Succession { key: string; id: string; at: number; after?: string; full?: string; name?: string; text: string; aiOnly?: boolean; holds?: string[] }
+
+export type FeatureKind = 'horse' | 'salt' | 'granary' | 'metro';
+/** 地块特性的名字与效果。据有并控制该城时生效。 */
+export const FEATURES: Record<FeatureKind, { name: string; what: string }> = {
+  horse: { name: '马场', what: '产良马，本国攻城推进 +4%（多处可叠加，至多 +12%）' },
+  salt: { name: '盐铁', what: '盐池或冶铁之利，每月收入 +2 金' },
+  granary: { name: '粮仓', what: '天下巨仓，本国兵力回复 +8%（多处可叠加，至多 +24%）' },
+  metro: { name: '名都', what: '名都大邑，每月收入 +1.5 金，守备 +15%' },
+};
 
 export const SCENARIOS: ScenarioDef[] = [WARRING, CHUHAN, SANGUO, SUIMO];
 

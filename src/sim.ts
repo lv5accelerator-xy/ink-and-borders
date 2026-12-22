@@ -1,7 +1,7 @@
 // 游戏规则与状态推进。状态是纯数据（可直接存档），World 是只读的地理。
 import { GOALS, rewardText, type GoalDef, type Reward } from './goals';
 import { JING_PROVS } from './scenarios/sanguo';
-import { BATTLES, INITIAL_ALLIANCES, INITIAL_INFAMY, INITIAL_WARS, NATIONS, OPINIONS, SCENARIO, SEEDS, START_YEAR, END_YEAR, TRAITS, battleYear, yearLabel, type Personality } from './scenario';
+import { FEATURES, type FeatureKind, BATTLES, INITIAL_ALLIANCES, INITIAL_INFAMY, INITIAL_WARS, NATIONS, OPINIONS, SCENARIO, SEEDS, START_YEAR, END_YEAR, TRAITS, battleYear, yearLabel, type Personality } from './scenario';
 import { waterBetween, type World } from './world';
 import { runHistory } from './history';
 import { runTimeline } from './timeline';
@@ -78,6 +78,7 @@ export type PlayerEvent =
   | { id: number; kind: 'goal'; index: number }
   | { id: number; kind: 'doctrine'; fallen: string }
   | { id: number; kind: 'ultimatum'; from: string; prov: number }
+  | { id: number; kind: 'succession'; nation: string; was: string; text: string }
   | { id: number; kind: 'history'; key: string; ask: boolean; data: { provs: number[]; claims: number[] } };
 
 export interface State {
@@ -319,7 +320,25 @@ function defections(s: State, world: World) {
 }
 
 export function attackMult(s: State, id: string) {
-  return traitOf(s, id).attack * (1 + MOMENTUM_STEP * momentumOf(s, id)) * techMult(s, id, 'arms') * (doctrineOn(s, id, 'war') ? 1.15 : 1);
+  return traitOf(s, id).attack * (1 + MOMENTUM_STEP * momentumOf(s, id)) * techMult(s, id, 'arms') * (doctrineOn(s, id, 'war') ? 1.15 : 1)
+    * (1 + 0.04 * Math.min(3, featureCount(s, id, 'horse')));
+}
+
+// ---------- 地块特性：马场、盐铁、粮仓、名都 ----------
+
+/** 某城的特性（剧本里没写的为 null）。 */
+export function featureOf(s: State, p: number): FeatureKind | null {
+  const id = SEEDS[p]?.[0];
+  return (id && SCENARIO.features?.[id]) || null;
+}
+export function featureName(k: FeatureKind) { return FEATURES[k].name; }
+/** 一国据有并控制的某种特性城数。 */
+export function featureCount(s: State, id: string, kind: FeatureKind) {
+  const f = SCENARIO.features;
+  if (!f) return 0;
+  let c = 0;
+  s.provs.forEach((p, i) => { if (p.owner === id && p.controller === id && f[SEEDS[i][0]] === kind) c++; });
+  return c;
 }
 
 // ---------- 方针：玩家每灭一国，选一个下一阶段的方向 ----------
@@ -424,6 +443,7 @@ export function monthlyIncome(s: State, id: string) {
     if (p.owner !== id || p.controller !== id) continue;
     g += p.dev * (p.core ? 0.6 : 0.3) + (p.market ? 1 + p.dev * 0.3 : 0) + (p.city ? 0.5 : 0);
   }
+  g += 2 * featureCount(s, id, 'salt') + 1.5 * featureCount(s, id, 'metro');
   g *= econMult(s, id) * aiBonus(s, id) * techMult(s, id, 'farm') * traitOf(s, id).income;
   // 养兵开支最多吃掉收入的七成：兵满的小国不至于只守不打也年年亏空
   const upkeep = Math.min((s.nations[id].troops + guardTotal(s, id)) * UPKEEP_PER_TROOP, g * UPKEEP_CAP);
@@ -549,7 +569,7 @@ export function crossingMult(s: State, world: World, by: string, p: number) {
 export function defenseOf(s: State, world: World, p: number): number {
   const pr = s.provs[p];
   const tm = terrainMul(world, p) * (pr.fort ? 1.75 : 1) * (pr.controller && s.nations[pr.controller].capital === p ? 1.25 : 1)
-    * (passOf(world, p) ? PASS_MULT : 1);
+    * (passOf(world, p) ? PASS_MULT : 1) * (featureOf(s, p) === 'metro' ? 1.15 : 1);
   if (!pr.controller) return pr.garrison * tm;
   const d = s.nations[pr.controller];
   const cells = Math.max(1, controlledCells(s, world, d.id));
@@ -1582,7 +1602,8 @@ export function troopRegen(s: State, world: World, id: string) {
   const cap = troopCap(s, world, id);
   const f = cap > 0 ? s.nations[id].troops / cap : 1;
   if (f >= 1) return 0;
-  return cap * 0.0009 * (4 * f * (1 - f) + 0.15) * econMult(s, id) * aiBonus(s, id) * techMult(s, id, 'post') * traitOf(s, id).regen * (doctrineOn(s, id, 'rest') ? 1.3 : 1);
+  return cap * 0.0009 * (4 * f * (1 - f) + 0.15) * econMult(s, id) * aiBonus(s, id) * techMult(s, id, 'post') * traitOf(s, id).regen * (doctrineOn(s, id, 'rest') ? 1.3 : 1)
+    * (1 + 0.08 * Math.min(3, featureCount(s, id, 'granary')));
 }
 
 export function step(s: State, world: World, hooks: Hooks = {}) {
