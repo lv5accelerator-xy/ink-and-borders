@@ -1,4 +1,5 @@
 // 界面：开局、顶栏、城邑与外交面板、战争与议和、事件弹窗、结局。
+import { keepScroll } from './scroll';
 import { BATTLES, FEATURES, GENERAL_KIND, NATIONS, PLAYABLE, END_YEAR, SCENARIOS, battleYear, playableOf, scenarioById, setScenario, spanLabel, yearLabel } from './scenario';
 import {
   COST, RECRUIT_COST, graceLeft, remainingRivals, continueConquest, CLAIM_MONTHS, totalMonths, WIN_SHARE,
@@ -128,6 +129,8 @@ export class UI {
   private resumeSpeed = 0;
   /** 上一帧有几座城正被攻打，用来判断告急是否刚刚升级。 */
   private lastHit = 0;
+  /** 上次重建时选中的城邑；换了城，城邑面板就从顶部看起。 */
+  private scrollSel = -1;
 
   constructor(private host: UIHost) {
     this.hud = document.getElementById('hud')!;
@@ -549,13 +552,16 @@ export class UI {
 
     const recent = s.log.slice(-6).reverse().map((l) => `<li class="k-${l.kind}"><span>${dateLabel(l.month).replace(/年.*/, '年')}</span>${esc(l.text)}</li>`).join('');
 
-    this.hud.innerHTML = `${top}${this.hintBar(s)}
+    const keep = ['aside.left', '.log ul'];
+    if (this.host.selected === this.scrollSel) keep.push('aside.right');
+    this.scrollSel = this.host.selected;
+    keepScroll(this.hud, keep, () => this.hud.innerHTML = `${top}${this.hintBar(s)}
       ${this.leftOpen
         ? `<aside class="left"><button class="fold" data-a="fold-left" title="收起左栏">◀ 收起</button>${threatHtml}${army}${attacks}${gensHtml}${warsHtml}${goals}${tech}<div class="card log"><h3>纪事</h3><ul>${recent}</ul></div></aside>`
         : `<button class="tab left ${threats.length ? 'alarm' : ''}" data-a="fold-left" title="展开左栏">${threats.length ? `告急 ${threats.length}` : '军务'} ▶</button>`}
       ${this.host.selected >= 0 && this.panelOpen ? `<aside class="right">${this.provPanel(s, this.host.selected)}</aside>` : ''}
       ${this.host.selected >= 0 && !this.panelOpen ? `<button class="tab right" data-a="fold-right" title="展开城邑面板">◀ ${esc(w.provs[this.host.selected].name)}</button>` : ''}
-      ${this.host.selected < 0 ? '<div class="hint">点选城邑查看详情；右键邻近城邑出兵，右键自己的城邑增援</div>' : ''}`;
+      ${this.host.selected < 0 ? '<div class="hint">点选城邑查看详情；右键邻近城邑出兵，右键自己的城邑增援</div>' : ''}`);
     if (this.peaceWar !== null) this.renderPeace(s);
   }
 
@@ -728,7 +734,7 @@ export class UI {
       : th.likely.length >= 2 ? `<p>恶名到 ${COALITION_FORM} 时，这些对你心怀怨恨的国家会结成合纵：${people(th.likely)}。</p>`
       : `<p>眼下没有足够多的国家恨你到要合纵（要两国以上对你好感在 -25 以下）。</p>`;
     this.modal.className = 'show';
-    this.modal.innerHTML = `<div class="dialog infamy"><h2>恶名与合纵</h2>
+    keepScroll(this.modal, ['.dialog.infamy'], () => this.modal.innerHTML = `<div class="dialog infamy"><h2>恶名与合纵</h2>
       <div class="meter"><i style="width:${Math.min(100, inf)}%"></i><em style="left:${COALITION_BREAK}%">${COALITION_BREAK} 合纵散</em><em style="left:${COALITION_FORM}%">${COALITION_FORM} 结合纵</em><em style="left:${COALITION_STRIKE}%">${COALITION_STRIKE} 来伐</em></div>
       <p>恶名 <b>${Math.round(inf)}</b>，每月自然降 ${INFAMY_DECAY}。攻城夺地会涨恶名，有宣称的减半；国策也会影响。</p>
       ${situation}
@@ -736,7 +742,7 @@ export class UI {
       <h3>怎么降恶名</h3>
       <ul><li>不急着扩张，等它自然下降。</li><li>先宣称再开战，夺城所涨恶名减半。</li><li>给怨恨你的国家赠礼，好感回到 -25 以上就不会加入合纵。</li><li>归还议和割来、尚未化为本土的城邑，退回当初所涨的恶名。</li></ul>
       ${ret.length ? `<div class="returns">${ret.map((i) => `<div class="row">${esc(w.provs[i].name)}<small class="muted">归还${nm(s, s.provs[i].prev!)} · 恶名 -${Math.round(Math.min(inf, s.provs[i].dev * 3))}</small><button class="btn tiny" data-a="return-city" data-id="${i}">归还</button></div>`).join('')}</div>` : '<p class="muted small">眼下没有可以归还的城邑。</p>'}
-      <div class="actions"><button class="btn primary" data-a="close-modal">好</button></div></div>`;
+      <div class="actions"><button class="btn primary" data-a="close-modal">好</button></div></div>`);
   }
 
   /** 史册：触发过的经典战役，按时间先后。 */
@@ -861,7 +867,7 @@ export class UI {
       ${chip(s.nations[p.owner!].color)}${esc(w.provs[i].name)}<small>${plan.skipped.includes(i) ? '与胜方不接壤，割不成' : `发展 ${p.dev}`}</small><b>${provinceCost(s, war, i, loser)}</b></label>`).join('');
     const swept = plan.swept.length ? `<p class="muted">附带划归：${plan.swept.map((i) => esc(w.provs[i].name)).join('、')}（割后成了孤悬的飞地）</p>` : '';
     this.modal.className = 'show';
-    this.modal.innerHTML = `<div class="dialog peace"><h2>${esc(war.name)} · 议和</h2>
+    keepScroll(this.modal, ['.dialog.peace', '.dialog.peace .picks'], () => this.modal.innerHTML = `<div class="dialog peace"><h2>${esc(war.name)} · 议和</h2>
       <p>战争分数 <b class="${score >= 0 ? 'up' : 'down'}">${score > 0 ? '+' : ''}${score}</b>　交战 ${s.month - war.start} 个月</p>
       <form>
         <div class="seg"><label><input type="radio" name="mode" value="take" ${concede ? '' : 'checked'}/>索取</label><label><input type="radio" name="mode" value="give" ${concede ? 'checked' : ''}/>求和（让出）</label></div>
@@ -870,7 +876,7 @@ export class UI {
         <label class="pick"><input type="checkbox" name="rep" ${rep ? 'checked' : ''}/>${concede ? '支付赔款' : '索要赔款'}<small>国库三成，最多 400 金</small><b>10</b></label>
       </form>
       <p class="verdict ${ok ? 'up' : 'down'}">${white ? '白和：各守疆界。' : `条件合计 ${cost} 分。`}${ok ? '对方会接受。' : concede ? '对方嫌不够。' : '对方不会接受，战果还不够。'}</p>
-      <div class="actions"><button class="btn" data-a="peace-cancel">再打一阵</button><button class="btn primary" data-a="peace-send" ${ok ? '' : 'disabled'}>遣使议和</button></div></div>`;
+      <div class="actions"><button class="btn" data-a="peace-cancel">再打一阵</button><button class="btn primary" data-a="peace-send" ${ok ? '' : 'disabled'}>遣使议和</button></div></div>`);
     this.modal.querySelector('form')!.addEventListener('change', () => this.renderPeace(s), { once: true });
   }
 
