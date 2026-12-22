@@ -1084,7 +1084,8 @@ describe('隋末 and 赤壁 balance', () => {
       s.month = 11;
       runHistory(s, w);
       expect(s.scripted?.chibi).toBe(11);
-      expect(curbMult(s, 'wei', 'shu')).toBe(1);
+      // 赤壁之后曹军北还，攻孙刘仍打五折，30 个月后恢复
+      expect(curbMult(s, 'wei', 'shu')).toBe(0.5);
       expect(s.attacks.some((a) => a.by === 'wei' && ['wu', 'shu'].includes(s.provs[a.target].owner ?? ''))).toBe(false);
       const s2 = newGame(w, 'wu', 'normal', 5);
       s2.month = 11; s2.scripted = { chibi: undefined as any };
@@ -1135,5 +1136,45 @@ describe('terrain: passes, river crossings and navies', () => {
     SCENARIO.passes!.jiameng = saved;
     expect(d1 / d0).toBeCloseTo(PASS_MULT, 5);
     setScenario('warring');
+  });
+});
+
+describe('赤壁之后：单独议和与曹军北还', () => {
+  test('刘备可以不等孙权，自己与曹操谈和；曹操赤壁败后两年多无力南下', async () => {
+    const { splitFromWar } = await import('../src/sim');
+    setScenario('sanguo');
+    const w = buildWorld();
+    const s = newGame(w, 'shu', 'normal', 1);
+    const war = s.wars.find((x) => [...x.att, ...x.def].includes('shu') && [...x.att, ...x.def].includes('wei'))!;
+    expect(war).toBeTruthy();
+    const side = sideOf(war, 'shu')!;
+    expect(war[side][0]).not.toBe('shu');
+    const own = splitFromWar(s, war, 'shu')!;
+    expect(own.att).toEqual(['shu']);
+    expect(own.def).toContain('wei');
+    expect(own.start).toBe(war.start);
+    expect(sideOf(war, 'shu')).toBeFalsy();
+    expect(atWar(s, 'wu', 'wei')).toBe(true);
+    // 赤壁后的约束：电脑曹操攻孙刘推进减半，30 个月后恢复
+    s.scripted = { ...(s.scripted ?? {}), chibi: s.month };
+    expect(curbMult(s, 'wei', 'shu')).toBe(0.5);
+    s.month += 31;
+    expect(curbMult(s, 'wei', 'shu')).toBe(1);
+    setScenario('warring');
+  });
+});
+
+describe('besieged cities can take any number of defenders', () => {
+  test('a city under attack has no per-city garrison cap', () => {
+    const s = newGame(world, 'zhao', 'normal', 3);
+    const cp = s.nations.zhao.capital;
+    const cap = troopCap(s, world, 'zhao');
+    const calm = guardCap(s, world, cp);
+    expect(calm).toBeLessThan(cap);
+    const nb = world.provs[cp].neighbors.find((n) => s.provs[n].controller && s.provs[n].controller !== 'zhao')!;
+    const foe = s.provs[nb]?.controller ?? 'qin';
+    s.attacks.push({ id: s.nextId++, by: foe, target: cp, troops: 99999, progress: 0 });
+    expect(guardCap(s, world, cp)).toBeGreaterThan(calm);
+    expect(guardCap(s, world, cp)).toBeLessThanOrEqual(cap);
   });
 });

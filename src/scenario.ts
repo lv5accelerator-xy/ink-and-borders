@@ -62,7 +62,8 @@ export interface ScenarioDef {
   /** 势力范围：电脑执掌的 who 与 whileAlly 结盟期间，不对 target 用兵（如孙刘联盟时东吴不取荆南） */
   spheres?: { who: string; target: string; whileAlly: string }[];
   /** by 攻打 vs 诸国的推进打折，直到史事 until 发生（如赤壁之前北军不习水战）。 */
-  curbs?: { by: string; vs: string[]; mult: number; playerMult: number; until: string }[];
+  /** 史实约束：by 攻打 vs 时推进打折。until：某史事发生前有效；after + months：某史事发生后若干月内有效。 */
+  curbs?: { by: string; vs: string[]; mult: number; playerMult: number; until?: string; after?: string; months?: number }[];
   /** 天险关隘：城邑 id → 关名。守备另加三成。 */
   passes?: Record<string, string>;
 }

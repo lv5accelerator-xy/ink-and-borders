@@ -3,7 +3,7 @@ import { BATTLES, NATIONS, PLAYABLE, END_YEAR, SCENARIOS, battleYear, playableOf
 import {
   COST, RECRUIT_COST, graceLeft, remainingRivals, continueConquest, CLAIM_MONTHS, totalMonths, WIN_SHARE,
   type Building, type Difficulty, type PlayerEvent, type State, type War,
-  achNote, allianceAcceptance, allied, alliesOf, applyPeace, atWar, breakAlliance, build, buildCost, canAttack, crossingOf, passOf, PASS_MULT, WATER_MULT,
+  achNote, allianceAcceptance, allied, alliesOf, applyPeace, atWar, breakAlliance, build, buildCost, canAttack, splitFromWar, crossingOf, passOf, PASS_MULT, WATER_MULT,
   battleState, currentYear, cessionPlan, wouldSplit, claimPending, dateLabel, declareWar, inviteAlly, cedeProv, goalProgress, coalitionThreat, returnCity, COALITION_FORM, COALITION_STRIKE, COALITION_BREAK, INFAMY_DECAY, TECH, TECH_IDS, TECH_MAX, techCost, techLevel, upgradeTech, type TechId, defenseOf, fabricateClaim, hasClaim, joinWar, launchAttack, makeAlliance,
   monthlyIncome, nameOf, overextension, peaceAcceptable, peaceCost, provinceCost, realmShare, recruit, refuseCall,
   retreat, sendGift, sideOf, troopCap, troopRegen, momentumOf, traitOf, MOMENTUM_STEP, TICKS_PER_MONTH, truceUntil, warScore, warsOf, reinforce, recallGuard, incomingAttacks, rivalsOf, guardCap, guardTotal,
@@ -320,14 +320,14 @@ export class UI {
   private howto() {
     return `<ul>
       <li><b>开疆：</b>点选与你接壤的城邑，按「进攻」或在地图上<b>右键</b>（手机点「进攻」）出兵。滑杆决定每次投入多少兵力。无主的蛮荒之地随时可以开拓。</li>
-      <li><b>防守：</b>敌军攻打你的城邑时，左栏会出现「告急」。点「增援」或<b>右键自己的城邑</b>，按出兵比例派兵驻守；驻军守城比分散在全国更顶用，兵力远胜来敌时还能把攻势压回去。驻军不占兵力上限，每城最多驻全国上限的四成（有关隘多五成），全国驻军合计不超过兵力上限。驻军可随时撤回。开局头几个月（简单 18 月、普通 9 月）敌军攻打你的城邑推进较慢，可趁机布防。</li>
+      <li><b>防守：</b>敌军攻打你的城邑时，左栏会出现「告急」。点「增援」或<b>右键自己的城邑</b>，按出兵比例派兵驻守；驻军守城比分散在全国更顶用，兵力远胜来敌时还能把攻势压回去。驻军不占兵力上限，平时每城最多驻全国上限的四成（有关隘多五成）；城被攻打时不设单城上限，可把全国兵力调来死守。全国驻军合计不超过兵力上限。驻军可随时撤回。开局头几个月（简单 18 月、普通 9 月）敌军攻打你的城邑推进较慢，可趁机布防。</li>
       <li><b>破城有赏：</b>攻破敌国城邑（蛮荒不算）会缴获钱粮、收编降卒；两个月内接连破城叫「势如破竹」，每层攻城快 15%，最多三层，顶栏会显示。兵力优势越大，城邑下得越快。</li>
       <li><b>自动守土：</b>出兵比例下面可以开「自动守土」并设守土上限（占总兵力的比例）。城邑被攻打时自动派兵驻守，推进最快的先救；敌军加兵时跟着加派，敌军撤走后自动收回驻军。哪座城快守不住时，会突破守土上限动用机动兵力，但总留一成在手。几国同时来犯时不用一个个点增援。</li>
       <li><b>进攻受挫：</b>兵力远逊守军、毫无进展的攻势约两个月后自行撤回，保留六成兵力，不会白白耗光。</li>
       <li><b>界面：</b>左右两栏都能收起（◀ / ▶），把地图让出来。</li>
       <li><b>兵与钱：</b>兵力随时间自动回复，兵力旁会显示回复速度，到上限显示「已满」就不再增长。上限取决于疆域与城池，开拓、攻城、筑城都能提高；钱每月结算，可建城、关隘、市集，也可募兵。养兵越多，开支越大，但养兵开支最多占收入的七成，兵满也不会亏空。</li>
       <li><b>宣战：</b>先对邻国城邑「宣称」（${COST.claim} 金，${CLAIM_MONTHS} 个月），再宣战；师出无名会让国内不稳、诸侯侧目。</li>
-      <li><b>和谈：</b>占领敌城会累积战争分数，用分数换割地或赔款；不必灭国。随盟友参战时由盟主主持议和；盟主与敌方议和后，你的战事照旧，议和改由你主持。</li>
+      <li><b>和谈：</b>占领敌城会累积战争分数，用分数换割地或赔款；不必灭国。随盟友参战时由盟主主持议和；盟主迟迟不和，可点「单独议和」自己与敌方谈。盟主与敌方议和后，你的战事照旧，议和改由你主持。</li>
       <li><b>恶名与合纵：</b>扩张越快恶名越高，邻国会合纵来伐。点顶栏「恶名」看离合纵还差多少、谁会加入、合纵兵力够不够来伐；合纵之师来伐前会先有风声。归还议和割来、尚未化为本土的城邑可以退回恶名。新得之地 24 个月后才化为本土，吞得太快会生乱。</li>
       <li><b>前线：</b>你与交战国接壤的边界会画成红色 ✕ 连成的战线。</li>
       <li><b>最后通牒：</b>电脑要打你之前，会先要你割一座边城。割了换两年停战，不割就立即开战。</li>
@@ -457,7 +457,7 @@ export class UI {
       return `<div class="war"><div class="row"><b>${esc(war.name)}</b><span class="score ${score > 0 ? 'up' : score < 0 ? 'down' : ''}">${score > 0 ? '+' : ''}${score}</span></div>
         <div class="sides">${war[side].map((id) => chip(s.nations[id].color) + nm(s, id)).join(' ')} <span class="vs">对</span> ${war[other].map((id) => chip(s.nations[id].color) + nm(s, id)).join(' ')}</div>
         ${this.inviteRow(s, war)}
-        ${lead ? `<button class="btn tiny" data-a="peace" data-id="${war.id}">议和</button>` : `<small class="muted">由${nameOf(s, war[side][0])}主持议和</small>`}</div>`;
+        ${lead ? `<button class="btn tiny" data-a="peace" data-id="${war.id}">议和</button>` : `<small class="muted">由${nameOf(s, war[side][0])}主持议和</small> <button class="btn tiny" data-a="peace-split" data-id="${war.id}" title="不等盟主，自己与敌方谈和；盟主那边照旧开战">单独议和</button>`}</div>`;
     }).join('')}</div>` : '';
 
     const threats = this.threats(s);
@@ -1040,6 +1040,12 @@ export class UI {
       case 'unally': breakAlliance(s, me, id); achNote(s, 'betray'); this.sig = ''; break;
       case 'gift': this.toast(sendGift(s, me, id) ? `${nameOf(s, id)}对你的好感上升。` : '金钱不足。', 'ok'); this.sig = ''; break;
       case 'peace': this.peaceWar = Number(id); this.host.setSpeed(0); this.renderPeace(s); break;
+      case 'peace-split': {
+        const war = s.wars.find((x) => x.id === Number(id));
+        const own = war ? splitFromWar(s, war, me) : null;
+        if (own) { this.peaceWar = own.id; this.host.setSpeed(0); this.sig = ''; this.renderPeace(s); }
+        break;
+      }
       case 'infamy': if (s.events[0]?.kind === 'coalitionWarn') { s.events.shift(); this.eventShown = -1; } this.showInfamy(s); break;
       case 'return-city': { const r = returnCity(s, w, me, Number(id)); this.toast(r.ok ? `已归还，恶名 -${Math.round(r.infamy!)}。` : r.why!, r.ok ? 'ok' : 'bad'); if (r.ok && this.modal.querySelector('.infamy')) this.showInfamy(s); this.sig = ''; break; }
       case 'chronicle': this.showChronicle(s); break;

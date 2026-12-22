@@ -283,7 +283,12 @@ export function upgradeTech(s: State, id: string, t: TechId): { ok: boolean; why
 export function curbMult(s: State, by: string, target: string | null) {
   let m = 1;
   for (const c of SCENARIO.curbs ?? []) {
-    if (c.by !== by || !target || !c.vs.includes(target) || (s.scripted?.[c.until] ?? undefined) !== undefined) continue;
+    if (c.by !== by || !target || !c.vs.includes(target)) continue;
+    if (c.until && (s.scripted?.[c.until] ?? undefined) !== undefined) continue;
+    if (c.after) {
+      const at = s.scripted?.[c.after];
+      if (at === undefined || at < 0 || s.month >= at + (c.months ?? 0)) continue;
+    }
     m *= by === s.player ? c.playerMult : c.mult;
   }
   return m;
@@ -511,7 +516,9 @@ export function guardCap(s: State, world: World, p: number) {
   const pr = s.provs[p];
   if (!pr.controller) return 0;
   const cap = troopCap(s, world, pr.controller);
-  const city = Math.round(cap * 0.4 * (pr.fort ? 1.5 : 1));
+  // 平时一城最多驻全国兵力上限的四成；城被攻打时不设单城上限，全国兵力都可调来死守
+  const besieged = s.attacks.some((a) => a.target === p && a.by !== pr.controller);
+  const city = besieged ? cap : Math.round(cap * 0.4 * (pr.fort ? 1.5 : 1));
   const room = cap - (guardTotal(s, pr.controller) - pr.guard);
   return Math.max(0, Math.min(city, room));
 }
@@ -1134,6 +1141,23 @@ export function cessionPlan(s: State, world: World, winners: string[], losers: s
     }
   }
   return { take, skipped: left, swept };
+}
+
+/**
+ * 单独议和：你随盟主参战、盟主迟迟不和时，可以从这场战争里分出来，自己与敌方谈。
+ * 你与敌方另起一场战争（开战月份照旧，厌战照算），议和由你主持；盟主那边的战事不受影响。
+ */
+export function splitFromWar(s: State, war: War, me: string): War | null {
+  const side = sideOf(war, me);
+  if (!side || war[side][0] === me) return null;
+  const foes = war[side === 'att' ? 'def' : 'att'].filter((x) => s.nations[x].alive);
+  if (!foes.length) return null;
+  war[side] = war[side].filter((x) => x !== me);
+  const own: War = { id: s.nextId++, name: `${s.nations[me].name}${s.nations[foes[0]].name}之战`, att: [me], def: foes, start: war.start };
+  s.wars.push(own);
+  log(s, `你不再等${nameOf(s, war[side][0] ?? me)}主持议和，与${nameOf(s, foes[0])}另开和谈。`, 'diplo');
+  s.mapVersion++;
+  return own;
 }
 
 export function applyPeace(s: State, world: World, war: War, winnerSide: 'att' | 'def', provs: number[], reparations: boolean) {
