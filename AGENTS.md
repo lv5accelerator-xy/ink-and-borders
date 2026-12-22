@@ -29,4 +29,5 @@ GitHub 是唯一的记录，聊天里说过的不算。
 - 提交 PR 前跑 `npm run typecheck`、`npm test` 和 `npm run build`。
 - `src/sim.ts` 是规则核心，不依赖画面；改规则要补或更新 `tests/` 里的测试。
 - 合并到 `main` 会自动更新公开的试玩页。
+- 发新版本时：`README.md` 的“当前版本”只写这一版，同时加到 `CHANGELOG.md` 最上面；玩法有变化时一并更新 `README.en.md`。
 - 仓库是公开的，不要提交密钥、个人路径和来源不明的素材。新素材登记到 `CREDITS.md`。
