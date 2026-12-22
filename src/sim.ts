@@ -1,7 +1,7 @@
 // 游戏规则与状态推进。状态是纯数据（可直接存档），World 是只读的地理。
 import { GOALS, rewardText, type GoalDef, type Reward } from './goals';
 import { JING_PROVS } from './scenarios/sanguo';
-import { FEATURES, type FeatureKind, type GeneralDef, BATTLES, INITIAL_ALLIANCES, INITIAL_INFAMY, INITIAL_WARS, NATIONS, OPINIONS, SCENARIO, SEEDS, START_YEAR, END_YEAR, TRAITS, battleYear, yearLabel, type Personality } from './scenario';
+import { FEATURES, type FeatureKind, type GeneralDef, roleOf, BATTLES, INITIAL_ALLIANCES, INITIAL_INFAMY, INITIAL_WARS, NATIONS, OPINIONS, SCENARIO, SEEDS, START_YEAR, END_YEAR, TRAITS, battleYear, yearLabel, type Personality } from './scenario';
 import { waterBetween, type World } from './world';
 import { runHistory } from './history';
 import { runTimeline } from './timeline';
@@ -47,8 +47,8 @@ export interface Prov {
 }
 
 export interface Attack { id: number; by: string; target: number; troops: number; progress: number; met?: string[]; stall?: number; age?: number; snap?: number; emerg?: boolean; rate?: number; }
-/** 名将的去处：督战某路进攻，或坐镇某城。 */
-export type Post = { kind: 'atk'; id: number } | { kind: 'prov'; p: number };
+/** 名将的去处：督战某路进攻，或坐镇某城；内政官派驻某城（gov）。 */
+export type Post = { kind: 'atk'; id: number } | { kind: 'prov'; p: number } | { kind: 'gov'; p: number };
 /** 成就要看的本局经历，由 sim 里的几处钩子和 achievements.ts 的跟踪器写入。 */
 export interface AchTrack {
   betray?: boolean; returned?: boolean; rewrite?: boolean; battles?: number;
@@ -123,6 +123,7 @@ export interface State {
   posts?: Record<string, Post | null>; // 名将的去处
   pinned?: Record<string, boolean>; // 玩家亲自安排的名将，不被自动调度挪走
   gensSeen?: Record<string, number>; // 名将已报过的状态：1 可领兵，2 不再领兵
+  plans?: Record<string, number[]>; // 攻将的进攻计划：眼下这路打下之后依次要攻的城
 }
 
 // ---------- 工具 ----------
@@ -326,7 +327,7 @@ function defections(s: State, world: World) {
 
 export function attackMult(s: State, id: string) {
   return traitOf(s, id).attack * (1 + MOMENTUM_STEP * momentumOf(s, id)) * techMult(s, id, 'arms') * (doctrineOn(s, id, 'war') ? 1.15 : 1)
-    * (1 + 0.04 * Math.min(3, featureCount(s, id, 'horse')));
+    * (1 + 0.04 * Math.min(3, featureCount(s, id, 'horse'))) * (1 + govBonus(s, id).atk);
 }
 
 // ---------- 地块特性：马场、盐铁、粮仓、名都 ----------
@@ -448,7 +449,7 @@ export function monthlyIncome(s: State, id: string) {
     if (p.owner !== id || p.controller !== id) continue;
     g += p.dev * (p.core ? 0.6 : 0.3) + (p.market ? 1 + p.dev * 0.3 : 0) + (p.city ? 0.5 : 0);
   }
-  g += 2 * featureCount(s, id, 'salt') + 1.5 * featureCount(s, id, 'metro');
+  g += 2 * featureCount(s, id, 'salt') + 1.5 * featureCount(s, id, 'metro') + govBonus(s, id).gold;
   g *= econMult(s, id) * aiBonus(s, id) * techMult(s, id, 'farm') * traitOf(s, id).income;
   // 养兵开支最多吃掉收入的七成：兵满的小国不至于只守不打也年年亏空
   const upkeep = Math.min((s.nations[id].troops + guardTotal(s, id)) * UPKEEP_PER_TROOP, g * UPKEEP_CAP);
@@ -878,6 +879,7 @@ function stepAttacks(s: State, world: World) {
       setController(s, world, a.target, a.by);
       att.troops += Math.floor(a.troops);
       if (fromEnemy) sack(s, world, a.by, a.target);
+      if (gen && gen.nation === a.by && s.plans?.[gen.id]) continuePlan(s, world, gen, Math.floor(a.troops));
       // 同一省份上的其他进攻
       for (const o of s.attacks.filter((x) => x.target === a.target)) {
         if (o.by === a.by || !canAttack(s, world, o.by, a.target).ok) {
@@ -1614,7 +1616,7 @@ export function troopRegen(s: State, world: World, id: string) {
   const f = cap > 0 ? s.nations[id].troops / cap : 1;
   if (f >= 1) return 0;
   return cap * 0.0009 * (4 * f * (1 - f) + 0.15) * econMult(s, id) * aiBonus(s, id) * techMult(s, id, 'post') * traitOf(s, id).regen * (doctrineOn(s, id, 'rest') ? 1.3 : 1)
-    * (1 + 0.08 * Math.min(3, featureCount(s, id, 'granary')));
+    * (1 + 0.08 * Math.min(3, featureCount(s, id, 'granary'))) * (1 + govBonus(s, id).regen);
 }
 
 export function step(s: State, world: World, hooks: Hooks = {}) {
@@ -1656,7 +1658,12 @@ export function generalsOf(s: State, nation?: string): GeneralDef[] {
   return (SCENARIO.generals ?? []).filter((g) => (!nation || g.nation === nation) && s.nations[g.nation]?.alive
     && s.month >= (g.from ?? 0) && s.month < (g.until ?? Infinity));
 }
-/** 某路进攻或某城上的名将。 */
+/** 某国名下的全部名将（含尚未出仕、已不在的），按攻、守、内政排好。 */
+export function rosterOf(nation: string): GeneralDef[] {
+  const order = { atk: 0, def: 1, gov: 2 } as const;
+  return (SCENARIO.generals ?? []).filter((g) => g.nation === nation).sort((a, b) => order[roleOf(a)] - order[roleOf(b)]);
+}
+/** 某路进攻、某城坐镇或某城派驻的名将。 */
 export function generalOf(s: State, post: Post): GeneralDef | null {
   if (!s.posts) return null;
   for (const g of generalsOf(s)) {
@@ -1667,12 +1674,15 @@ export function generalOf(s: State, post: Post): GeneralDef | null {
   return null;
 }
 export function generalAtkMult(g: GeneralDef | null) {
-  if (!g) return 1;
+  if (!g || roleOf(g) === 'gov') return 1;
   return g.kind === 'def' ? 1 + g.v / 3 : 1 + g.v;
 }
-/** 名将的去处是否仍然成立。 */
+/** 名将的去处是否仍然成立：攻守之将督战或坐镇，内政官只派驻本国据有且未被占的城。 */
 function postValid(s: State, g: GeneralDef, p: Post | null | undefined) {
   if (!p) return false;
+  const gov = roleOf(g) === 'gov';
+  if (p.kind === 'gov') return gov && s.provs[p.p]?.owner === g.nation && s.provs[p.p]?.controller === g.nation;
+  if (gov) return false;
   if (p.kind === 'atk') return s.attacks.some((a) => a.id === p.id && a.by === g.nation);
   return s.provs[p.p]?.controller === g.nation;
 }
@@ -1681,19 +1691,125 @@ export function postOf(s: State, g: GeneralDef): Post | null {
   const p = s.posts?.[g.id];
   return p && postValid(s, g, p) ? p : null;
 }
-/** 玩家亲自安排名将；原在那里的名将让位，交还自动调度。post 为 null 即召回待命。 */
+/** 名将此刻所在的城（督战的算在所攻之城），待命为 -1。地图标记用。 */
+export function generalCell(s: State, g: GeneralDef): number {
+  const p = postOf(s, g);
+  if (!p) return -1;
+  if (p.kind === 'atk') return s.attacks.find((a) => a.id === p.id)?.target ?? -1;
+  return p.p;
+}
+/** 玩家亲自安排名将；原在那里的名将让位，交还自动调度。post 为 null 即召回待命。分工不合的去处不接受。 */
 export function assignGeneral(s: State, id: string, post: Post | null) {
   const g = generalsOf(s, s.player).find((x) => x.id === id);
   if (!g) return;
+  if (post && (post.kind === 'gov') !== (roleOf(g) === 'gov')) return;
   s.posts ??= {}; s.pinned ??= {};
   if (post) for (const o of generalsOf(s, s.player)) if (o.id !== id && samePost(s.posts[o.id], post)) { s.posts[o.id] = null; delete s.pinned[o.id]; }
   s.posts[id] = post; s.pinned[id] = true;
+  govCache.delete(s);
 }
 export function unpinGeneral(s: State, id: string) { if (s.pinned) delete s.pinned[id]; }
 function samePost(a: Post | null | undefined, b: Post) {
   return !!a && a.kind === b.kind && (a.kind === 'atk' ? a.id === (b as { id: number }).id : a.p === (b as { p: number }).p);
 }
-/** 自动调度：攻将随兵最多的一路进攻，守将去推进最快的受攻城邑；无事则待命。玩家亲自安排的不动。 */
+const postKey = (q: Post) => (q.kind === 'atk' ? `a${q.id}` : q.kind === 'gov' ? `g${q.p}` : `p${q.p}`);
+
+// ---------- 内政：派驻城邑，出金或加成当地特产 ----------
+
+/** 内政官派驻某城的产出：金/月，以及马场、粮仓之地给全国的攻城、回兵加成。 */
+export function govYield(s: State, g: GeneralDef, p: number): { gold: number; atk: number; regen: number } {
+  const m = 1 + g.v;
+  const f = featureOf(s, p);
+  let gold = (0.8 + 0.25 * s.provs[p].dev) * m, atk = 0, regen = 0;
+  if (f === 'salt') gold += 2 * m;
+  else if (f === 'metro') gold += 1.5 * m;
+  else if (f === 'horse') atk = 0.04 * m;
+  else if (f === 'granary') regen = 0.08 * m;
+  return { gold, atk, regen };
+}
+/** 一国全部内政官的产出合计。 */
+const govCache = new WeakMap<State, { stamp: string; by: Map<string, { gold: number; atk: number; regen: number }> }>();
+export function govBonus(s: State, id: string): { gold: number; atk: number; regen: number } {
+  if (!s.posts) return { gold: 0, atk: 0, regen: 0 };
+  const stamp = `${s.seed}:${s.tick}:${s.month}:${s.mapVersion}`;
+  let c = govCache.get(s);
+  if (!c || c.stamp !== stamp) govCache.set(s, (c = { stamp, by: new Map() }));
+  const hit = c.by.get(id);
+  if (hit) return hit;
+  const r = govSum(s, id);
+  c.by.set(id, r);
+  return r;
+}
+function govSum(s: State, id: string) {
+  const r = { gold: 0, atk: 0, regen: 0 };
+  if (!s.posts) return r;
+  for (const g of SCENARIO.generals ?? []) {
+    if (g.nation !== id || g.kind !== 'gov') continue;
+    const p = s.posts[g.id];
+    if (!p || p.kind !== 'gov' || s.month < (g.from ?? 0) || s.month >= (g.until ?? Infinity) || !postValid(s, g, p)) continue;
+    const y = govYield(s, g, p.p);
+    r.gold += y.gold; r.atk += y.atk; r.regen += y.regen;
+  }
+  return r;
+}
+/** 派驻某城的好坏，自动调度比较用：一成攻城或回兵加成约抵 4 金。 */
+function govScore(s: State, g: GeneralDef, p: number) {
+  const y = govYield(s, g, p);
+  return y.gold + y.atk * 40 + y.regen * 40 - (incomingAttacks(s, p).length ? 5 : 0);
+}
+
+// ---------- 攻将的进攻计划 ----------
+
+/** 给玩家的攻将排进攻计划：眼下这路打下之后，依次攻打这些城。 */
+export function setPlan(s: State, id: string, provs: number[]) {
+  const g = generalsOf(s, s.player).find((x) => x.id === id);
+  if (!g || roleOf(g) !== 'atk') return;
+  s.plans ??= {};
+  const list = provs.filter((p, i) => provs.indexOf(p) === i && s.provs[p]?.controller !== s.player);
+  if (list.length) { s.plans[id] = list; s.pinned ??= {}; s.pinned[id] = true; } else delete s.plans[id];
+}
+/** 按计划出征：攻将正在督战时，计划排在这路之后；待命时，拿 troops 兵力去打计划里的第一座城。 */
+export function startPlan(s: State, world: World, id: string, troops: number): { ok: boolean; why?: string } {
+  const g = generalsOf(s, s.player).find((x) => x.id === id);
+  const plan = s.plans?.[id];
+  if (!g || !plan?.length) return { ok: false, why: '还没有排计划' };
+  if (postOf(s, g)?.kind === 'atk') return { ok: true };
+  while (plan.length && s.provs[plan[0]].controller === s.player) plan.shift();
+  if (!plan.length) { delete s.plans![id]; return { ok: false, why: '计划里的城都已到手' }; }
+  const ca = canAttack(s, world, s.player, plan[0]);
+  if (!ca.ok) return { ok: false, why: `${provName(world, plan[0])}${ca.why}` };
+  const a = launchAttack(s, world, s.player, plan[0], troops);
+  if (!a) return { ok: false, why: '兵力不足' };
+  plan.shift();
+  if (!plan.length) delete s.plans![id];
+  assignGeneral(s, id, { kind: 'atk', id: a.id });
+  return { ok: true };
+}
+/** 攻将打下一城后，带着余部接着打计划里的下一座；打不了就回营待命，计划留着。 */
+function continuePlan(s: State, world: World, g: GeneralDef, troops: number) {
+  const plan = s.plans![g.id];
+  const mine = g.nation === s.player;
+  while (plan.length && s.provs[plan[0]].controller === g.nation) plan.shift();
+  if (!plan.length) {
+    delete s.plans![g.id];
+    if (mine) log(s, `${g.nm}的进攻计划已全部完成。`, 'good');
+    return;
+  }
+  const next = plan[0];
+  const ca = canAttack(s, world, g.nation, next);
+  const a = ca.ok ? launchAttack(s, world, g.nation, next, Math.min(troops, s.nations[g.nation].troops)) : null;
+  if (!a) {
+    if (mine) log(s, `${g.nm}的计划下一站${provName(world, next)}暂时打不了（${ca.ok ? '余部太少' : ca.why}），回营待命。`, 'info');
+    return;
+  }
+  plan.shift();
+  if (!plan.length) delete s.plans![g.id];
+  s.posts ??= {};
+  s.posts[g.id] = { kind: 'atk', id: a.id };
+  if (mine) log(s, `${g.nm}按计划移师，进攻${provName(world, next)}。`, 'war');
+}
+
+/** 自动调度：攻将随兵最多的一路进攻，守将去推进最快的受攻城邑，内政官派驻产出最多的城；无事则待命。玩家亲自安排的不动。 */
 function dispatchGenerals(s: State, world: World) {
   const gens = SCENARIO.generals;
   if (!gens?.length) return;
@@ -1702,20 +1818,36 @@ function dispatchGenerals(s: State, world: World) {
     const avail = s.nations[g.nation]?.alive && s.month >= (g.from ?? 0) && s.month < (g.until ?? Infinity);
     const seen = s.gensSeen[g.id] ?? 0;
     if (avail && seen === 0) { s.gensSeen[g.id] = 1; if (g.nation === s.player && (g.from ?? 0) > 0) log(s, `名将${g.nm}可以领兵了：${g.bio}。`, 'good'); }
-    if (!avail && seen === 1) { s.gensSeen[g.id] = 2; s.posts[g.id] = null; if (g.nation === s.player) log(s, `${g.nm}不再领兵（${g.bio}）。`, 'info'); }
+    if (!avail && seen === 1) {
+      s.gensSeen[g.id] = 2; s.posts[g.id] = null;
+      if (s.plans) delete s.plans[g.id];
+      if (g.nation === s.player) log(s, `${g.nm}不再${roleOf(g) === 'gov' ? '理事' : '领兵'}（${g.bio}）。`, 'info');
+    }
   }
   const taken = new Set<string>();
   const avail = generalsOf(s);
   for (const g of avail) {
     const p = s.posts[g.id];
-    if (!postValid(s, g, p)) { s.posts[g.id] = null; if (s.pinned[g.id] && p) delete s.pinned[g.id]; }
+    if (!postValid(s, g, p)) { s.posts[g.id] = null; if (s.pinned[g.id] && p && !s.plans?.[g.id]) delete s.pinned[g.id]; }
     const q = s.posts[g.id];
-    if (q) taken.add(q.kind === 'atk' ? `a${q.id}` : `p${q.p}`);
+    if (q) taken.add(postKey(q));
   }
   for (const g of avail) {
     if (s.pinned[g.id]) continue;
     const cur = s.posts[g.id];
-    if (cur) taken.delete(cur.kind === 'atk' ? `a${cur.id}` : `p${cur.p}`);
+    if (roleOf(g) === 'gov') {
+      if (cur) continue; // 内政官派定了就不挪，城丢了才另派
+      let best = -1, score = 0;
+      for (let p = 0; p < s.provs.length; p++) {
+        const pr = s.provs[p];
+        if (pr.owner !== g.nation || pr.controller !== g.nation || taken.has(`g${p}`)) continue;
+        const sc = govScore(s, g, p);
+        if (sc > score) { score = sc; best = p; }
+      }
+      if (best >= 0) { s.posts[g.id] = { kind: 'gov', p: best }; taken.add(`g${best}`); }
+      continue;
+    }
+    if (cur) taken.delete(postKey(cur));
     let best: Post | null = null, score = 0;
     const wantAtk = g.kind !== 'def';
     for (const a of s.attacks) {
@@ -1730,8 +1862,8 @@ function dispatchGenerals(s: State, world: World) {
       if (sc > score) { score = sc; best = { kind: 'prov', p: t }; }
     }
     s.posts[g.id] = best;
-    if (best) taken.add(best.kind === 'atk' ? `a${best.id}` : `p${best.p}`);
-  }
+    if (best) taken.add(postKey(best));
+  }  govCache.delete(s);
 }
 
 // ---------- 远征：离本土越远，推进越慢 ----------

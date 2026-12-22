@@ -467,3 +467,13 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .card.gens .row { flex-wrap: wrap; }
 .gen-pick { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 6px 0; }
 .gen-pick small { flex-basis: 100%; }
+
+/* 名将：攻、守、内政三栏 */
+.card.gens .gen-sect + .gen-sect { margin-top: 4px; }
+.card.gens h4 { margin: 6px 0 2px; font-size: var(--fs-sm); font-weight: 600; color: var(--c-cinnabar-deep); letter-spacing: 0.2em; }
+.card.gens .row.off { opacity: 0.45; }
+.card.gens .row .btn.tiny { margin-left: 2px; }
+.card.gens .plan-line { flex-basis: 100%; color: var(--c-cinnabar); font-size: var(--fs-sm); }
+.gen-pick.gov small { color: var(--c-cinnabar-deep); }
+.hintbar.plan > b { color: var(--c-cinnabar-soft); }
+.hintbar.plan > span { overflow-wrap: anywhere; }
