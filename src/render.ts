@@ -3,7 +3,7 @@ import { BATTLES, SCENARIO, type FeatureKind } from './scenario';
 
 /** 地图上城名后的特性小字。 */
 const FEAT_GLYPH: Record<FeatureKind, string> = { horse: '·马', salt: '·盐', granary: '·仓', metro: '·都' };
-import { type State, allied, atWar, rivalsOf, warsOf } from './sim';
+import { type State, allied, atWar, generalOf, rivalsOf, warsOf } from './sim';
 import { type World, fillOrder } from './world';
 
 export const S = 3; // 每格像素（疆域层）
@@ -452,7 +452,8 @@ export class Renderer {
         const fs = Math.max(4, 10 / z);
         ctx.font = `700 ${fs}px "PingFang SC","Microsoft YaHei",sans-serif`;
         ctx.textAlign = 'center';
-        const t = `${formatTroops(a.troops)} · ${Math.floor(a.progress * 100)}%`;
+        const gn = generalOf(s, { kind: 'atk', id: a.id });
+        const t = `${gn ? gn.nm + ' ' : ''}${formatTroops(a.troops)} · ${Math.floor(a.progress * 100)}%`;
         ctx.lineWidth = fs * 0.3; ctx.strokeStyle = 'rgba(20,14,8,0.85)'; ctx.fillStyle = '#fff';
         ctx.strokeText(t, mx, my); ctx.fillText(t, mx, my);
       }

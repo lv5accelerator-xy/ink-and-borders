@@ -1,7 +1,7 @@
 // 游戏规则与状态推进。状态是纯数据（可直接存档），World 是只读的地理。
 import { GOALS, rewardText, type GoalDef, type Reward } from './goals';
 import { JING_PROVS } from './scenarios/sanguo';
-import { FEATURES, type FeatureKind, BATTLES, INITIAL_ALLIANCES, INITIAL_INFAMY, INITIAL_WARS, NATIONS, OPINIONS, SCENARIO, SEEDS, START_YEAR, END_YEAR, TRAITS, battleYear, yearLabel, type Personality } from './scenario';
+import { FEATURES, type FeatureKind, type GeneralDef, BATTLES, INITIAL_ALLIANCES, INITIAL_INFAMY, INITIAL_WARS, NATIONS, OPINIONS, SCENARIO, SEEDS, START_YEAR, END_YEAR, TRAITS, battleYear, yearLabel, type Personality } from './scenario';
 import { waterBetween, type World } from './world';
 import { runHistory } from './history';
 import { runTimeline } from './timeline';
@@ -46,7 +46,9 @@ export interface Prov {
   prev?: string;    // 议和割让前的原主，可以归还
 }
 
-export interface Attack { id: number; by: string; target: number; troops: number; progress: number; met?: string[]; stall?: number; age?: number; snap?: number; emerg?: boolean; }
+export interface Attack { id: number; by: string; target: number; troops: number; progress: number; met?: string[]; stall?: number; age?: number; snap?: number; emerg?: boolean; rate?: number; }
+/** 名将的去处：督战某路进攻，或坐镇某城。 */
+export type Post = { kind: 'atk'; id: number } | { kind: 'prov'; p: number };
 /** 成就要看的本局经历，由 sim 里的几处钩子和 achievements.ts 的跟踪器写入。 */
 export interface AchTrack {
   betray?: boolean; returned?: boolean; rewrite?: boolean; battles?: number;
@@ -118,6 +120,9 @@ export interface State {
   ended: null | { win: boolean; text: string };
   defendRatio?: number; // 自动守土：守土兵力上限占总兵力的比例，0 或缺省为关闭
   endless: boolean; // 一统之后选择继续征战：不再看疆域与年限，灭尽诸国才终局
+  posts?: Record<string, Post | null>; // 名将的去处
+  pinned?: Record<string, boolean>; // 玩家亲自安排的名将，不被自动调度挪走
+  gensSeen?: Record<string, number>; // 名将已报过的状态：1 可领兵，2 不再领兵
 }
 
 // ---------- 工具 ----------
@@ -574,7 +579,9 @@ export function defenseOf(s: State, world: World, p: number): number {
   const d = s.nations[pr.controller];
   const cells = Math.max(1, controlledCells(s, world, d.id));
   const share = (d.troops / cells) * world.provs[p].cells.length;
-  return (share * 1.4 + pr.guard * GUARD_MULT + pr.dev * 30) * tm * traitOf(s, d.id).defense * techMult(s, d.id, 'walls');
+  const gen = generalOf(s, { kind: 'prov', p });
+  return (share * 1.4 + pr.guard * GUARD_MULT + pr.dev * 30) * tm * traitOf(s, d.id).defense * techMult(s, d.id, 'walls')
+    * (gen && gen.nation === d.id ? (gen.kind === 'def' ? 1 + gen.v : 1 + gen.v / 2) : 1);
 }
 
 /** 攻势毫无进展多少刻后自行撤回（约 6 秒）。 */
@@ -816,11 +823,14 @@ function stepAttacks(s: State, world: World) {
     const def = Math.max(30, defenseOf(s, world, a.target));
     const r = a.troops / def;
     // 兵力优势越大推进越快，六倍封顶：大军压境时城邑应声而下
+    const gen = generalOf(s, { kind: 'atk', id: a.id });
+    const crossing = gen?.kind === 'naval' && crossingOf(s, world, a.by, a.target) ? Math.max(1, crossingMult(s, world, a.by, a.target)) : crossingMult(s, world, a.by, a.target);
     const pr8 = (0.0055 * Math.pow(Math.max(0, Math.min(r, MAX_RATIO)), 0.8)) / terrainMul(world, a.target)
       * attackMult(s, a.by)
       * (pr.controller === s.player && a.by !== s.player ? graceMult(s) : 1)
       * curbMult(s, a.by, pr.controller)
-      * crossingMult(s, world, a.by, a.target);
+      * crossing * generalAtkMult(gen) * supplyMult(s, world, a.by, a.target);
+    const before = a.progress;
     // 兵力远逊守军时，攻势被逐步压回
     const o = opp.get(a);
     if (o !== undefined) {
@@ -828,6 +838,7 @@ function stepAttacks(s: State, world: World) {
       const share = a.troops / Math.max(1, a.troops + o);
       a.progress = Math.max(0, a.progress + pr8 * (share - 0.35) / 0.65 * (r >= 0.5 ? 1 : 0.5));
     } else a.progress = r >= 0.5 ? a.progress + pr8 : Math.max(0, a.progress - pr8 * (0.5 - r) * 4);
+    a.rate = (a.rate ?? 0) * 0.95 + (a.progress - before) * 0.05;
     // 攻方每推进 1 单位，折损守备力量的一半
     a.troops = Math.max(0, a.troops - 0.5 * def * pr8);
     if (pr.controller) {
@@ -1623,6 +1634,7 @@ export function step(s: State, world: World, hooks: Hooks = {}) {
   }
   stepAttacks(s, world);
   if (s.tick % AUTO_DEFEND_TICKS === 0) autoDefend(s, world);
+  if (s.tick % 10 === 0) dispatchGenerals(s, world);
   hooks.ai?.(s, world, 'tick');
   if (s.tick % TICKS_PER_MONTH === 0) {
     monthly(s, world);
@@ -1635,6 +1647,113 @@ export function step(s: State, world: World, hooks: Hooks = {}) {
     runTimeline(s, world);
     hooks.ai?.(s, world, 'month');
   }
+}
+
+// ---------- 名将 ----------
+
+/** 本剧本此刻能领兵的名将（本国健在、在其领兵年间）。 */
+export function generalsOf(s: State, nation?: string): GeneralDef[] {
+  return (SCENARIO.generals ?? []).filter((g) => (!nation || g.nation === nation) && s.nations[g.nation]?.alive
+    && s.month >= (g.from ?? 0) && s.month < (g.until ?? Infinity));
+}
+/** 某路进攻或某城上的名将。 */
+export function generalOf(s: State, post: Post): GeneralDef | null {
+  if (!s.posts) return null;
+  for (const g of generalsOf(s)) {
+    const p = s.posts[g.id];
+    if (!p || p.kind !== post.kind) continue;
+    if (p.kind === 'atk' ? p.id === (post as { id: number }).id : p.p === (post as { p: number }).p) return g;
+  }
+  return null;
+}
+export function generalAtkMult(g: GeneralDef | null) {
+  if (!g) return 1;
+  return g.kind === 'def' ? 1 + g.v / 3 : 1 + g.v;
+}
+/** 名将的去处是否仍然成立。 */
+function postValid(s: State, g: GeneralDef, p: Post | null | undefined) {
+  if (!p) return false;
+  if (p.kind === 'atk') return s.attacks.some((a) => a.id === p.id && a.by === g.nation);
+  return s.provs[p.p]?.controller === g.nation;
+}
+/** 玩家亲自安排名将。post 为 null 即召回待命。 */
+export function assignGeneral(s: State, id: string, post: Post | null) {
+  const g = generalsOf(s, s.player).find((x) => x.id === id);
+  if (!g) return;
+  s.posts ??= {}; s.pinned ??= {};
+  if (post) for (const o of generalsOf(s, s.player)) if (o.id !== id && samePost(s.posts[o.id], post)) s.posts[o.id] = null;
+  s.posts[id] = post; s.pinned[id] = true;
+}
+export function unpinGeneral(s: State, id: string) { if (s.pinned) delete s.pinned[id]; }
+function samePost(a: Post | null | undefined, b: Post) {
+  return !!a && a.kind === b.kind && (a.kind === 'atk' ? a.id === (b as { id: number }).id : a.p === (b as { p: number }).p);
+}
+/** 自动调度：攻将随兵最多的一路进攻，守将去推进最快的受攻城邑；无事则待命。玩家亲自安排的不动。 */
+function dispatchGenerals(s: State, world: World) {
+  const gens = SCENARIO.generals;
+  if (!gens?.length) return;
+  s.posts ??= {}; s.pinned ??= {}; s.gensSeen ??= {};
+  for (const g of gens) {
+    const avail = s.nations[g.nation]?.alive && s.month >= (g.from ?? 0) && s.month < (g.until ?? Infinity);
+    const seen = s.gensSeen[g.id] ?? 0;
+    if (avail && seen === 0) { s.gensSeen[g.id] = 1; if (g.nation === s.player && (g.from ?? 0) > 0) log(s, `名将${g.nm}可以领兵了：${g.bio}。`, 'good'); }
+    if (!avail && seen === 1) { s.gensSeen[g.id] = 2; s.posts[g.id] = null; if (g.nation === s.player) log(s, `${g.nm}不再领兵（${g.bio}）。`, 'info'); }
+  }
+  const taken = new Set<string>();
+  const avail = generalsOf(s);
+  for (const g of avail) {
+    const p = s.posts[g.id];
+    if (!postValid(s, g, p)) { s.posts[g.id] = null; if (s.pinned[g.id] && p) delete s.pinned[g.id]; }
+    const q = s.posts[g.id];
+    if (q) taken.add(q.kind === 'atk' ? `a${q.id}` : `p${q.p}`);
+  }
+  for (const g of avail) {
+    if (s.pinned[g.id]) continue;
+    const cur = s.posts[g.id];
+    if (cur) taken.delete(cur.kind === 'atk' ? `a${cur.id}` : `p${cur.p}`);
+    let best: Post | null = null, score = 0;
+    const wantAtk = g.kind !== 'def';
+    for (const a of s.attacks) {
+      if (a.by !== g.nation || taken.has(`a${a.id}`)) continue;
+      const sc = a.troops * (wantAtk ? 1 : 0.3) * (g.kind === 'naval' && crossingOf(s, world, a.by, a.target) ? 2 : 1);
+      if (sc > score) { score = sc; best = { kind: 'atk', id: a.id }; }
+    }
+    for (const a of s.attacks) {
+      const t = a.target;
+      if (s.provs[t].controller !== g.nation || a.by === g.nation || taken.has(`p${t}`)) continue;
+      const sc = (a.troops + 1) * (0.5 + a.progress) * (wantAtk ? 0.5 : 1.5);
+      if (sc > score) { score = sc; best = { kind: 'prov', p: t }; }
+    }
+    s.posts[g.id] = best;
+    if (best) taken.add(best.kind === 'atk' ? `a${best.id}` : `p${best.p}`);
+  }
+}
+
+// ---------- 远征：离本土越远，推进越慢 ----------
+
+/** 离本土（核心地）几程之内不受影响，之后每多一程推进慢 6%，至多慢三成。 */
+export const SUPPLY_FREE = 2, SUPPLY_STEP = 0.06, SUPPLY_MIN = 0.7;
+const supplyCache = new Map<string, { stamp: string; dist: Int16Array }>();
+/** 一国核心地到各城的程数（相邻城邑算一程）。 */
+export function supplyDist(s: State, world: World, by: string): Int16Array {
+  const stamp = `${s.seed}:${s.month}:${s.mapVersion}`;
+  const c = supplyCache.get(by);
+  if (c && c.stamp === stamp && c.dist.length === s.provs.length) return c.dist;
+  const dist = new Int16Array(s.provs.length).fill(999);
+  const q: number[] = [];
+  s.provs.forEach((p, i) => { if (p.owner === by && p.core && p.controller === by) { dist[i] = 0; q.push(i); } });
+  for (let h = 0; h < q.length; h++) {
+    const i = q[h];
+    for (const n of world.provs[i].neighbors) if (dist[n] > dist[i] + 1) { dist[n] = dist[i] + 1; q.push(n); }
+  }
+  supplyCache.set(by, { stamp, dist });
+  return dist;
+}
+export function supplyHops(s: State, world: World, by: string, p: number) { return supplyDist(s, world, by)[p]; }
+export function supplyMult(s: State, world: World, by: string, p: number) {
+  const h = supplyHops(s, world, by, p);
+  if (h >= 999) return 1; // 没有本土（如开局全是新地）时不罚
+  return Math.max(SUPPLY_MIN, 1 - SUPPLY_STEP * Math.max(0, h - SUPPLY_FREE));
 }
 
 // ---------- 剧本专属历史事件 ----------

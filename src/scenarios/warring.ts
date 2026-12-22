@@ -29,6 +29,16 @@ export const WARRING: ScenarioDef = {
   { id: 'wey', name: '卫', full: '卫国', color: '#b6895c', capital: 'puyang', ai: 'cau', minor: true, blurb: '' },
 ],
   recommend: { id: 'qin', why: '兵强国富，东出函谷的路线清楚，适合第一局' },
+  generals: [
+    { id: 'baiqi', nm: '白起', nation: 'qin', kind: 'atk', v: 0.35, until: 36, bio: '长平坑卒四十万，前257年赐死杜邮' },
+    { id: 'mengao', nm: '蒙骜', nation: 'qin', kind: 'atk', v: 0.2, until: 240, bio: '取韩成皋、魏二十城' },
+    { id: 'wangjian', nm: '王翦', nation: 'qin', kind: 'atk', v: 0.35, from: 288, bio: '前236年起领兵，破赵灭楚' },
+    { id: 'lianpo', nm: '廉颇', nation: 'zhao', kind: 'def', v: 0.4, until: 180, bio: '坚壁长平，前245年奔魏' },
+    { id: 'limu', nm: '李牧', nation: 'zhao', kind: 'def', v: 0.45, from: 192, until: 372, bio: '北破匈奴，两败秦军' },
+    { id: 'xinling', nm: '信陵君', nation: 'wei', kind: 'atk', v: 0.3, from: 36, until: 204, bio: '窃符救赵，合五国之兵败蒙骜' },
+    { id: 'xiangyan', nm: '项燕', nation: 'chu', kind: 'def', v: 0.3, until: 444, bio: '大破李信二十万秦军' },
+    { id: 'juxin', nm: '剧辛', nation: 'yan', kind: 'atk', v: 0.15, until: 216, bio: '燕昭王招来的贤将' },
+  ],
   features: { dai: 'horse', yunzhong: 'horse', beidi: 'horse', anyi: 'salt', jimo: 'salt', wan: 'salt', shu: 'salt', chenggao: 'granary', linzi: 'metro', handan: 'metro', daliang: 'metro', tao: 'metro', xianyang: 'metro' },
   passes: { chenggao: '虎牢', shang: '武关', jiameng: '葭萌关', wu_: '巫关', hanzhong: '阳平关', yanmen: '句注塞', lingzhi: '卢龙塞', yuyu: '阏与' },
   traits: {

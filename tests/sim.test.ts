@@ -859,7 +859,7 @@ describe('player feedback link', () => {
 });
 
 describe('saves from an older map', () => {
-  test('a save with a different city count is not offered or loaded', async () => {
+  test('a save whose cities do not match its own city list is not offered or loaded', async () => {
     const store: Record<string, string> = {};
     (globalThis as any).localStorage = { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => { store[k] = v; }, removeItem: (k: string) => { delete store[k]; } };
     const { saveGame, loadGame, saveMeta } = await import('../src/save');
@@ -1294,6 +1294,70 @@ describe('successions and province features', () => {
     const my = w.byId.get('mayi')!;
     s.provs[my].owner = s.provs[my].controller = 'tang';
     expect(attackMult(s, 'tang')).toBeGreaterThan(a0);
+    sc.setScenario('warring');
+  });
+});
+
+describe('generals, supply and save migration', () => {
+  test('generals dispatch to attacks and threatened cities; player can pin', async () => {
+    const sc = await import('../src/scenario');
+    const { buildWorld } = await import('../src/world');
+    const sim = await import('../src/sim');
+    sc.setScenario('warring');
+    const w = buildWorld();
+    const s = sim.newGame(w, 'qin', 'normal');
+    s.events = [];
+    expect(sim.generalsOf(s, 'qin').map((g) => g.id)).toContain('baiqi');
+    const t = w.byId.get('changping')!;
+    s.attacks.push({ id: 999, by: 'qin', target: t, troops: 5000, progress: 0 });
+    for (let i = 0; i < 10; i++) sim.step(s, w);
+    expect(s.posts?.baiqi).toEqual({ kind: 'atk', id: 999 });
+    expect(sim.generalOf(s, { kind: 'atk', id: 999 })?.id).toBe('baiqi');
+    // 玩家亲自派白起坐镇咸阳，自动调度不再挪动
+    const xy = w.byId.get('xianyang')!;
+    sim.assignGeneral(s, 'baiqi', { kind: 'prov', p: xy });
+    for (let i = 0; i < 20; i++) sim.step(s, w);
+    expect(s.posts?.baiqi).toEqual({ kind: 'prov', p: xy });
+    // 白起前257年后不再领兵
+    s.month = 40;
+    expect(sim.generalsOf(s, 'qin').some((g) => g.id === 'baiqi')).toBe(false);
+  });
+
+  test('far conquests advance slower', async () => {
+    const sc = await import('../src/scenario');
+    const { buildWorld } = await import('../src/world');
+    const sim = await import('../src/sim');
+    sc.setScenario('warring');
+    const w = buildWorld();
+    const s = sim.newGame(w, 'qin', 'normal');
+    const near = w.byId.get('yewang')!, far = w.byId.get('linzi')!;
+    expect(sim.supplyMult(s, w, 'qin', near)).toBe(1);
+    expect(sim.supplyHops(s, w, 'qin', far)).toBeGreaterThan(sim.SUPPLY_FREE);
+    expect(sim.supplyMult(s, w, 'qin', far)).toBeLessThan(1);
+    expect(sim.supplyMult(s, w, 'qin', far)).toBeGreaterThanOrEqual(sim.SUPPLY_MIN);
+  });
+
+  test('old saves made before cities were added are moved onto the new map by name', async () => {
+    const sc = await import('../src/scenario');
+    const { buildWorld } = await import('../src/world');
+    const sim = await import('../src/sim');
+    const { migrateMap } = await import('../src/save');
+    sc.setScenario('sanguo');
+    const w = buildWorld();
+    const s = sim.newGame(w, 'shu', 'normal');
+    const ids = sc.SEEDS.map((r) => r[0]);
+    const gone = ['juyan', 'minnan', 'yizhou'].map((id) => ids.indexOf(id)).sort((a, b) => b - a);
+    const xk = ids.indexOf('xiakou');
+    s.provs[xk].guard = 777;
+    const old = JSON.parse(JSON.stringify(s)) as typeof s;
+    for (const i of gone) old.provs.splice(i, 1);
+    const shift = (i: number) => i - gone.filter((g) => g < i).length;
+    for (const n of Object.values(old.nations)) n.capital = shift(n.capital);
+    const m = migrateMap(old);
+    expect(m.provs.length).toBe(ids.length);
+    expect(m.provs[xk].guard).toBe(777);
+    expect(m.nations.shu.capital).toBe(s.nations.shu.capital);
+    expect(m.provs[ids.indexOf('juyan')].owner).toBe(null);
     sc.setScenario('warring');
   });
 });

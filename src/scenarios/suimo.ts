@@ -32,6 +32,18 @@ export const SUIMO: ScenarioDef = {
     { id: 'yan', name: '燕', full: '罗艺', color: '#4f9a3e', capital: 'zhuojun', ai: 'cau', minor: true, blurb: '' },
   ],
   recommend: { id: 'tang', why: '起兵太原、西取关中，有史事和目标领路' },
+  generals: [
+    { id: 'lishimin', nm: '李世民', nation: 'tang', kind: 'atk', v: 0.4, until: 113, bio: '浅水原、虎牢关两战定天下' },
+    { id: 'lijing', nm: '李靖', nation: 'tang', kind: 'naval', v: 0.35, from: 36, bio: '顺江而下灭萧铣' },
+    { id: 'qinqiong', nm: '秦琼', nation: 'tang', kind: 'atk', v: 0.2, from: 24, bio: '每战先登' },
+    { id: 'wangshichong', nm: '王世充', nation: 'sui', kind: 'def', v: 0.3, bio: '坚守东都，大败李密' },
+    { id: 'qutong', nm: '屈突通', nation: 'sui', kind: 'def', v: 0.35, until: 11, bio: '守河东拒唐，617年冬降唐' },
+    { id: 'shanxiongxin', nm: '单雄信', nation: 'wagang', kind: 'atk', v: 0.25, bio: '瓦岗骁将' },
+    { id: 'lishiji', nm: '徐世勣', nation: 'wagang', kind: 'def', v: 0.3, until: 24, bio: '守黎阳仓，后归唐' },
+    { id: 'xuerengao', nm: '薛仁杲', nation: 'qinxue', kind: 'atk', v: 0.35, until: 23, bio: '浅水原大败唐军' },
+    { id: 'liuheita', nm: '刘黑闼', nation: 'xia', kind: 'atk', v: 0.3, bio: '窦建德麾下骁将' },
+    { id: 'wangxiongdan', nm: '王雄诞', nation: 'wu', kind: 'atk', v: 0.25, bio: '杜伏威义子，平江南诸寇' },
+  ],
   features: { wuwei: 'horse', mayi: 'horse', pingliang: 'horse', hedong: 'salt', yanzhou: 'salt', bajun: 'salt', luokou: 'granary', liyang: 'granary', pingyi: 'granary', daxing: 'metro', luoyang: 'metro', jiangdu: 'metro', chengdu: 'metro' },
   successions: [
     { key: 'xueRengao', id: 'qinxue', at: 19, full: '薛仁杲', text: '薛举病卒，其子薛仁杲嗣位。' },

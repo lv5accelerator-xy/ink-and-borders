@@ -1,11 +1,11 @@
 // 入口：生成地图、游戏循环、地图上的鼠标与触摸操作。
 import { runAI } from './ai';
 import { AudioEvents, GameAudio } from './audio';
-import { Renderer } from './render';
+import { Renderer, formatTroops } from './render';
 import { clearSave, listSaves, loadGame, loadSettings, saveGame, saveMeta, storeSettings } from './save';
-import { TPS, step, type Difficulty, type State } from './sim';
+import { TPS, step, defenseOf, generalOf, type Difficulty, type State } from './sim';
 import { newGame as createGame } from './sim';
-import { UI, type UIHost } from './ui';
+import { UI, etaText, type UIHost } from './ui';
 import { buildWorld, type World } from './world';
 import { setScenario } from './scenario';
 
@@ -232,7 +232,13 @@ canvas.addEventListener('pointermove', (e) => {
       const pr = state.provs[prov];
       const owner = pr.owner ? state.nations[pr.owner].full : '蛮荒';
       const occ = pr.controller && pr.controller !== pr.owner ? `（${state.nations[pr.controller].name}占）` : '';
-      tooltip.textContent = `${world.provs[prov].name} · ${owner}${occ}`;
+      const lines = [`${world.provs[prov].name} · ${owner}${occ}`];
+      for (const a of state.attacks) if (a.target === prov) {
+        const def = defenseOf(state, world, prov);
+        const gn = generalOf(state, { kind: 'atk', id: a.id });
+        lines.push(`${state.nations[a.by].name}军 ${formatTroops(a.troops)}${gn ? `（${gn.nm}）` : ''} 对 守约 ${formatTroops(def)} · ${Math.floor(a.progress * 100)}%${etaText(a)}`);
+      }
+      tooltip.textContent = lines.join('\n');
       tooltip.hidden = false;
       tooltip.style.transform = `translate(${e.clientX + 14}px, ${e.clientY + 12}px)`;
     } else tooltip.hidden = true;
@@ -274,6 +280,14 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Space') { e.preventDefault(); host.setSpeed(host.speed ? 0 : lastSpeed); }
   else if (/^Digit[0-5]$/.test(e.code)) host.setSpeed(Number(e.code.slice(5)));
   else if (e.code === 'Escape') host.select(-1);
+  else if (e.code === 'KeyQ') {
+    // 依次跳到受攻的本国城邑
+    const hit = [...new Set(state.attacks.filter((a) => a.by !== state!.player && state!.provs[a.target].controller === state!.player).map((a) => a.target))];
+    if (!hit.length) { ui.toast('眼下没有城邑告急。'); return; }
+    const i = hit.indexOf(host.selected);
+    const p = hit[(i + 1) % hit.length];
+    host.focusProv(p); host.select(p);
+  }
 });
 
 window.addEventListener('resize', () => { renderer.resize(); renderer.clamp(); });

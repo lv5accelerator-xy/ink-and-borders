@@ -36,6 +36,13 @@ export const CHUHAN: ScenarioDef = {
     { id: 'nanyue', name: '越', full: '南越', color: '#5e8c5a', capital: 'panyu', ai: 'cau', minor: true, blurb: '' },
   ],
   recommend: { id: 'han', why: '暗度陈仓、还定三秦，历史目标一步步领着走' },
+  generals: [
+    { id: 'hanxin', nm: '韩信', nation: 'han', kind: 'atk', v: 0.4, from: 3, until: 120, bio: '暗度陈仓，背水破赵，十面埋伏' },
+    { id: 'xiangyu', nm: '项羽', nation: 'chu', kind: 'atk', v: 0.45, bio: '破釜沉舟，彭城以三万破五十六万' },
+    { id: 'yingbu', nm: '英布', nation: 'jiujiang', kind: 'atk', v: 0.3, bio: '项羽麾下骁将' },
+    { id: 'tianheng', nm: '田横', nation: 'qi', kind: 'def', v: 0.3, bio: '收齐散卒，守城不降' },
+    { id: 'chenyu', nm: '陈馀', nation: 'zhao', kind: 'def', v: 0.25, until: 24, bio: '据井陉，为韩信所破' },
+  ],
   features: { dai: 'horse', yunzhong: 'horse', beidi: 'horse', anyi: 'salt', jimo: 'salt', chengdu: 'salt', wu: 'salt', xingyang: 'granary', luoyang: 'metro', linzi: 'metro', pengcheng: 'metro', handan: 'metro' },
   passes: { xingyang: '成皋', shang: '武关', jiameng: '葭萌关', wu_: '巫关', chencang: '散关', jingxing: '井陉关', yanmen: '句注塞', lingzhi: '卢龙塞', nanzheng: '阳平关' },
   traits: {

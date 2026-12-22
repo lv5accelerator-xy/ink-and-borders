@@ -72,7 +72,13 @@ export interface ScenarioDef {
   successions?: Succession[];
   /** 地块特性：城邑 id → 特性。 */
   features?: Record<string, FeatureKind>;
+  /** 名将：在 from 到 until 月之间可以领兵（缺省为全程）。 */
+  generals?: GeneralDef[];
 }
+
+/** 名将。atk 督战攻城快，def 守城更稳，naval 渡水进攻不受阻且更快。 */
+export interface GeneralDef { id: string; nm: string; nation: string; kind: 'atk' | 'def' | 'naval'; v: number; from?: number; until?: number; bio: string }
+export const GENERAL_KIND: Record<GeneralDef['kind'], string> = { atk: '攻', def: '守', naval: '水' };
 
 export interface Succession { key: string; id: string; at: number; after?: string; full?: string; name?: string; text: string; aiOnly?: boolean; holds?: string[] }
 

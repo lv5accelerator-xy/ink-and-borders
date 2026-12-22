@@ -100,7 +100,7 @@ aside.left > .fold + .card { border-top: 0; }
 .build { display: grid; gap: 6px; }
 .hint { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); background: rgb(var(--veil) / 0.72); color: var(--c-on-dark); padding: 6px 14px; border-radius: var(--r-md); font-size: var(--fs-md); pointer-events: none !important; }
 
-#tooltip { position: fixed; left: 0; top: 0; background: rgb(var(--veil) / 0.88); color: var(--c-on-dark); padding: 3px 8px; border-radius: var(--r-md); font-size: var(--fs-sm); pointer-events: none; white-space: nowrap; z-index: 5; }
+#tooltip { position: fixed; left: 0; top: 0; background: rgb(var(--veil) / 0.88); color: var(--c-on-dark); padding: 3px 8px; border-radius: var(--r-md); font-size: var(--fs-sm); pointer-events: none; white-space: pre; z-index: 5; }
 
 /* 弹窗 */
 #modal-root { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgb(var(--veil) / 0.45); z-index: 10; padding: 16px; }
@@ -463,3 +463,7 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 
 .feat-line { margin: 6px 0; font-size: var(--fs-sm); color: var(--muted); line-height: 1.5; }
 .feat-line b { color: var(--c-cinnabar); margin-right: 6px; font-weight: 600; }
+
+.card.gens .row { flex-wrap: wrap; }
+.gen-pick { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 6px 0; }
+.gen-pick small { flex-basis: 100%; }

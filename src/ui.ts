@@ -1,5 +1,5 @@
 // 界面：开局、顶栏、城邑与外交面板、战争与议和、事件弹窗、结局。
-import { BATTLES, FEATURES, NATIONS, PLAYABLE, END_YEAR, SCENARIOS, battleYear, playableOf, scenarioById, setScenario, spanLabel, yearLabel } from './scenario';
+import { BATTLES, FEATURES, GENERAL_KIND, NATIONS, PLAYABLE, END_YEAR, SCENARIOS, battleYear, playableOf, scenarioById, setScenario, spanLabel, yearLabel } from './scenario';
 import {
   COST, RECRUIT_COST, graceLeft, remainingRivals, continueConquest, CLAIM_MONTHS, totalMonths, WIN_SHARE,
   type Building, type Difficulty, type PlayerEvent, type State, type War,
@@ -8,6 +8,7 @@ import {
   monthlyIncome, nameOf, overextension, peaceAcceptable, peaceCost, provinceCost, realmShare, recruit, refuseCall,
   retreat, sendGift, sideOf, troopCap, troopRegen, momentumOf, traitOf, MOMENTUM_STEP, TICKS_PER_MONTH, truceUntil, warScore, warsOf, reinforce, recallGuard, incomingAttacks, rivalsOf, guardCap, guardTotal,
   featureOf,
+  generalsOf, generalOf, assignGeneral, unpinGeneral, supplyHops, supplyMult, SUPPLY_FREE, type Attack,
 } from './sim';
 import { formatTroops } from './render';
 import { GOALS, rewardText, type GoalDef } from './goals';
@@ -92,6 +93,14 @@ function nm(s: State, id: string, full = false) {
   const n = s.nations[id];
   const cls = id !== s.player && atWar(s, s.player, id) ? 'foe' : id !== s.player && allied(s, s.player, id) ? 'ally' : '';
   return cls ? `<span class="nm ${cls}">${full ? n.full : n.name}</span>` : full ? n.full : n.name;
+}
+
+/** 按近来的推进速度估算还要多久破城。 */
+export function etaText(a: Attack) {
+  const r = a.rate ?? 0;
+  if (r <= 0.00002 || a.progress <= 0) return '';
+  const m = (1 - a.progress) / r / TICKS_PER_MONTH;
+  return m < 1 ? ' · 不足一月' : m > 24 ? '' : ` · 约${Math.round(m)}月`;
 }
 
 export class UI {
@@ -343,6 +352,9 @@ export class UI {
       <li><b>方针：</b>每灭一国可选一年为期的方针：休养生息（兵力回复快三成）、厉兵秣马（攻城快一成半）、怀柔远人（恶名降得快一倍，新地化为本土快半年）。</li>
       <li><b>劝退合纵：</b>恶名面板里列出合纵各国的参战意愿，意愿不高的可以花钱劝退。</li>
       <li><b>地块特性：</b>地图上城名后标·马、·盐、·仓、·都。马场每处攻城 +4%，盐铁每月 +2 金，粮仓每处兵力回复 +8%，名都每月 +1.5 金、守备 +15%；须据有且未被占。</li>
+      <li><b>名将：</b>左栏“名将”列出你的名将。攻将督战攻城更快，守将坐镇守备更强，水将渡水不受阻。默认自动调度，点城邑可亲自派遣。</li>
+      <li><b>远征：</b>离本土两程之外，每多一程攻城慢 6%，至多三成。</li>
+      <li><b>快捷：</b>按 Q 依次跳到告急城邑；鼠标停在受攻的城邑上可看攻守兵力和预计破城时间。</li>
       <li><b>君位更替：</b>到了史实年份，诸国会换君主或国号，如曹操薨后曹丕嗣位、玄武门之变后李世民即位。</li>
       <li><b>告急降速：</b>两座以上城同时被攻打时自动降到 1×，设置里可以关。</li>
       <li><b>最后通牒：</b>电脑要打你之前，会先要你割一座边城。割了换两年停战，不割就立即开战。</li>
@@ -418,7 +430,7 @@ export class UI {
     }
     const sig = [this.tut, s.goals?.filter((g) => g.done).length ?? 0, sel, s.mapVersion, s.month, s.events.length, s.attacks.filter((a) => a.by === s.player).length, s.wars.length,
       s.claims.length, s.alliances.length, Math.floor(me.gold / 5), this.host.speed, this.peaceWar, this.panelOpen, this.leftOpen, s.ended ? 1 : 0,
-      this.threats(s).map((a) => a.id).join(','), sel >= 0 ? Math.round(s.provs[sel].guard / 100) : 0].join('|');
+      this.threats(s).map((a) => a.id).join(','), sel >= 0 ? Math.round(s.provs[sel].guard / 100) : 0, JSON.stringify(s.posts ?? {}), JSON.stringify(s.pinned ?? {})].join('|');
     if (sig !== this.sig) { this.sig = sig; this.render(s); }
     this.live();
     for (const a of trackAchievements(s, this.host.world)) this.achPop(a);
@@ -447,12 +459,14 @@ export class UI {
     set('v-guards', formatTroops(guardTotal(s, s.player)));
     for (const a of s.attacks) if (a.by === s.player) {
       const rv = rivalsOf(s, a);
-      set(`atk-${a.id}`, `${formatTroops(a.troops)} · ${Math.floor(a.progress * 100)}%${rv.length ? ` · 与${rv.map((o) => s.nations[o.by].name).join('、')}交锋` : (a.stall ?? 0) > 15 ? ' · 受挫，将撤回' : a.troops < defenseOf(s, this.host.world, a.target) * 0.5 ? ' · 敌军势大，正被压回' : ''}`);
+      const gn = generalOf(s, { kind: 'atk', id: a.id });
+      set(`atk-${a.id}`, `${gn ? `${gn.nm}督战 · ` : ''}${formatTroops(a.troops)} · ${Math.floor(a.progress * 100)}%${etaText(a)}${rv.length ? ` · 与${rv.map((o) => s.nations[o.by].name).join('、')}交锋` : (a.stall ?? 0) > 15 ? ' · 受挫，将撤回' : a.troops < defenseOf(s, this.host.world, a.target) * 0.5 ? ' · 敌军势大，正被压回' : ''}`);
     }
     for (const a of this.threats(s)) {
       const g = s.provs[a.target].guard;
       const auto = (s.defendRatio ?? 0) > 0;
-      set(`thr-${a.id}`, `${formatTroops(a.troops)} · ${Math.floor(a.progress * 100)}%${g > 0 ? ` · ${auto ? '守土已派' : '驻'} ${formatTroops(g)}` : auto ? ' · 守土待派' : ''}`);
+      const gn = generalOf(s, { kind: 'prov', p: a.target });
+      set(`thr-${a.id}`, `${formatTroops(a.troops)} · ${Math.floor(a.progress * 100)}%${etaText(a)}${gn ? ` · ${gn.nm}坐镇` : ''}${g > 0 ? ` · ${auto ? '守土已派' : '驻'} ${formatTroops(g)}` : auto ? ' · 守土待派' : ''}`);
     }
     const sel = this.host.selected;
     if (sel >= 0) { set('v-guard', s.provs[sel].controller === s.player ? `${formatTroops(s.provs[sel].guard)} / ${formatTroops(guardCap(s, this.host.world, sel))}` : formatTroops(s.provs[sel].guard)); set('v-def', `约 ${formatTroops(defenseOf(s, this.host.world, sel))}`); }
@@ -500,6 +514,14 @@ export class UI {
         <button class="btn tiny" data-a="tech" data-id="${t}" ${full || me.gold < cost ? 'disabled' : ''} title="${full ? '已满级' : `升到 ${lv + 1} 级：${TECH[t].what} +${Math.round(TECH[t].step * (lv + 1) * 100)}%`}">${full ? '满级' : `升级 · ${cost} 金`}</button></div>`;
     }).join('')}</div>`;
 
+    const myGens = generalsOf(s, s.player);
+    const gensHtml = myGens.length ? `<div class="card gens"><h3 title="名将自动随最大一路进攻或去守最危急的城；在城邑面板里可以亲自安排">名将</h3>${myGens.map((g) => {
+      const p = s.posts?.[g.id];
+      const where = !p ? '待命' : p.kind === 'atk' ? `督战 · ${esc(w.provs[s.attacks.find((a) => a.id === p.id)?.target ?? 0].name)}` : `坐镇 · ${esc(w.provs[p.p].name)}`;
+      return `<div class="row" title="${esc(g.bio)}"><b>${esc(g.nm)}</b><small class="lv">${GENERAL_KIND[g.kind]} +${Math.round(g.v * 100)}%</small><small class="muted">${where}</small>
+        ${s.pinned?.[g.id] ? `<button class="btn tiny" data-a="gen-auto" data-id="${g.id}" title="交还自动调度">自动</button>` : ''}</div>`;
+    }).join('')}<small class="muted">攻将随军攻城更快，守将坐镇守备更强，水将渡水不受阻。点城邑可亲自派遣。</small></div>` : '';
+
     const myAttacks = s.attacks.filter((a) => a.by === s.player);
     const attacks = myAttacks.length ? `<div class="card"><h3>进军中</h3>${myAttacks.map((a) => `<div class="row">
       <button class="link" data-a="goto" data-id="${a.target}">${esc(w.provs[a.target].name)}</button><span class="mono" id="atk-${a.id}"></span>
@@ -527,7 +549,7 @@ export class UI {
 
     this.hud.innerHTML = `${top}${this.hintBar(s)}
       ${this.leftOpen
-        ? `<aside class="left"><button class="fold" data-a="fold-left" title="收起左栏">◀ 收起</button>${threatHtml}${army}${attacks}${warsHtml}${goals}${tech}<div class="card log"><h3>纪事</h3><ul>${recent}</ul></div></aside>`
+        ? `<aside class="left"><button class="fold" data-a="fold-left" title="收起左栏">◀ 收起</button>${threatHtml}${army}${attacks}${gensHtml}${warsHtml}${goals}${tech}<div class="card log"><h3>纪事</h3><ul>${recent}</ul></div></aside>`
         : `<button class="tab left ${threats.length ? 'alarm' : ''}" data-a="fold-left" title="展开左栏">${threats.length ? `告急 ${threats.length}` : '军务'} ▶</button>`}
       ${this.host.selected >= 0 && this.panelOpen ? `<aside class="right">${this.provPanel(s, this.host.selected)}</aside>` : ''}
       ${this.host.selected >= 0 && !this.panelOpen ? `<button class="tab right" data-a="fold-right" title="展开城邑面板">◀ ${esc(w.provs[this.host.selected].name)}</button>` : ''}
@@ -574,10 +596,19 @@ export class UI {
         const eff = nv ? (nv > 1 ? `水军渡水，推进快${Math.round((nv - 1) * 10)}成` : '水军渡水，不受阻隔') : `推进慢${Math.round((1 - WATER_MULT[cw]) * 10)}成`;
         parts.push(`<p class="muted small">${what}进攻：${eff}</p>`);
       }
+      const hops = supplyHops(s, w, s.player, p);
+      if (hops < 999 && hops > SUPPLY_FREE) parts.push(`<p class="muted small">远征：离本土 ${hops} 程，推进慢${Math.round((1 - supplyMult(s, w, s.player, p)) * 100)}%</p>`);
       parts.push(`<button class="btn primary wide" data-a="attack" data-id="${p}">进攻 · 出兵 <span id="v-send2">${formatTroops(s.nations[s.player].troops * this.host.ratio)}</span></button>`);
     }
     else if (!isMine || occupied) parts.push(`<p class="muted small">无法进攻：${ca.why}</p>`);
     if (mine) parts.push(`<button class="btn wide" data-a="retreat" data-id="${mine.id}">撤军</button>`);
+    const myGens = generalsOf(s, s.player);
+    if (myGens.length && (mine || pr.controller === s.player)) {
+      const post = mine ? { kind: 'atk' as const, id: mine.id } : { kind: 'prov' as const, p };
+      const here = generalOf(s, post);
+      parts.push(`<div class="gen-pick"><small class="muted">${here ? `${esc(here.nm)}${mine ? '督战' : '坐镇'}于此` : mine ? '派名将督战：' : '派名将坐镇：'}</small>${myGens.filter((g) => g.id !== here?.id).map((g) =>
+        `<button class="btn tiny" data-a="gen-post" data-id="${g.id}|${mine ? `a${mine.id}` : `p${p}`}" title="${esc(g.bio)}">${esc(g.nm)} · ${GENERAL_KIND[g.kind]}</button>`).join('')}${here ? `<button class="btn tiny" data-a="gen-recall" data-id="${here.id}">召回${esc(here.nm)}</button>` : ''}</div>`);
+    }
     if (pr.controller === s.player) {
       const inc = incomingAttacks(s, p);
       if (inc.length) parts.push(`<div class="alarm-box"><b>敌军来犯</b>${inc.map((a) => `<div class="row">${chip(s.nations[a.by].color)}${nm(s, a.by)}<span class="mono" id="thr-${a.id}"></span></div>`).join('')}</div>`);
@@ -1097,6 +1128,9 @@ export class UI {
       case 'close-modal': this.closeModal(); break;
       case 'close': this.host.select(-1); break;
       case 'goto': this.host.focusProv(Number(id)); this.host.select(Number(id)); break;
+      case 'gen-post': { const [gid, ps] = id.split('|'); assignGeneral(s, gid, ps[0] === 'a' ? { kind: 'atk', id: Number(ps.slice(1)) } : { kind: 'prov', p: Number(ps.slice(1)) }); this.render(s); break; }
+      case 'gen-recall': assignGeneral(s, id, null); this.render(s); break;
+      case 'gen-auto': unpinGeneral(s, id); this.render(s); break;
       case 'trait': this.showTrait(s, id); break;
       case 'auto-def': this.host.setDefend(!this.host.defendOn, this.host.defendRatio); this.toast(this.host.defendOn ? '自动守土已开：城邑被攻时自动派兵，敌退收兵。' : '自动守土已关。'); this.sig = ''; break;
       case 'recruit': { const r = recruit(s, w, me); this.toast(r.ok ? `募得 ${formatTroops(r.added!)} 兵。` : r.why!, r.ok ? 'ok' : 'bad'); break; }

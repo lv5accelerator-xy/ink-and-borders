@@ -2,10 +2,60 @@
 import { SAVE_VERSION, type State } from './sim';
 import { scenarioById } from './scenario';
 
-/** 地图改过城邑（如 v0.12.0 补闽南、台湾）后，旧存档的城邑序号对不上，不能再读。 */
-function fitsMap(st: State): boolean {
+/** 各版本新增的城邑（按先后，最近的在前）。旧存档没有记城邑名时，靠它推回当时的城邑表。 */
+const ADDED: Record<string, string[][]> = {
+  warring: [['minnan', 'yizhou']],
+  chuhan: [['minnan', 'yizhou']],
+  sanguo: [['juyan'], ['minnan', 'yizhou']],
+  suimo: [['juyan'], ['minnan', 'yizhou']],
+};
+
+/** 存档当时的城邑名单：新存档直接记着；旧存档按城邑数目推回去，推不出来就是 null。 */
+function savedIds(st: State, provIds?: string[]): string[] | null {
   const sc = scenarioById(st.scenario ?? 'warring');
-  return !!sc && Array.isArray(st.provs) && st.provs.length === sc.seeds.length;
+  if (!sc || !Array.isArray(st.provs)) return null;
+  if (provIds) return provIds.length === st.provs.length ? provIds : null; // 新存档记着城邑名单，对不上就是坏档
+  const cur = sc.seeds.map((r) => r[0]);
+  if (cur.length === st.provs.length) return cur;
+  let gone: string[] = [];
+  for (const step of ADDED[sc.id] ?? []) {
+    gone = gone.concat(step);
+    const ids = cur.filter((id) => !gone.includes(id));
+    if (ids.length === st.provs.length) return ids;
+  }
+  return null;
+}
+
+/** 存档能不能对上现在的地图（城邑按名字对，增删了城邑也能读）。 */
+function fitsMap(st: State, provIds?: string[]): boolean {
+  return savedIds(st, provIds) !== null;
+}
+
+/** 把旧存档按城邑名搬到现在的地图上：新添的城是无主之地，删掉的城连同指向它的东西一并去掉。 */
+export function migrateMap(st: State, provIds?: string[]): State {
+  const sc = scenarioById(st.scenario ?? 'warring')!;
+  const ids = savedIds(st, provIds);
+  if (!ids) return st;
+  const cur = sc.seeds.map((r) => r[0]);
+  if (ids.length === cur.length && ids.every((id, i) => id === cur[i])) return st;
+  const to = ids.map((id) => cur.indexOf(id)); // 旧序号 → 新序号，-1 为已删
+  const map = (i: number) => (i >= 0 && i < to.length ? to[i] : -1);
+  st.provs = sc.seeds.map((row, j) => {
+    const o = ids.indexOf(row[0]);
+    if (o >= 0) return st.provs[o];
+    return { owner: null, controller: null, core: false, ownedSince: -24, dev: row[5], city: false, fort: false, market: false, garrison: Math.round(500 * row[5]), guard: 0 };
+  });
+  for (const n of Object.values(st.nations)) n.capital = map(n.capital);
+  st.attacks = st.attacks.filter((a) => (a.target = map(a.target)) >= 0);
+  st.claims = st.claims.filter((c) => (c.prov = map(c.prov)) >= 0);
+  st.battlesSeen = st.battlesSeen.map(map).filter((i) => i >= 0);
+  if (st.lent) st.lent = st.lent.map(map).filter((i) => i >= 0);
+  if (st.chronicle) st.chronicle = st.chronicle.filter((c) => (c.prov = map(c.prov)) >= 0);
+  if (st.ach) st.ach.siege = null;
+  st.events = []; // 待处理的事件里也有城邑序号，搬家时一并放下
+  st.posts = {}; st.pinned = {}; // 名将的去处也按序号记着，重新调度
+  st.mapVersion = (st.mapVersion ?? 1) + 1;
+  return st;
 }
 
 export const SAVE_KEY = 'ink-and-borders:save:v1';
@@ -19,7 +69,8 @@ const keyOf = (slot = 0) => (slot ? `${SAVE_KEY}:slot${slot}` : SAVE_KEY);
 
 export function saveGame(s: State, slot = 0): boolean {
   try {
-    localStorage.setItem(keyOf(slot), JSON.stringify({ meta: { player: s.player, month: s.month, savedAt: Date.now(), scenario: s.scenario }, state: s }));
+    const provIds = scenarioById(s.scenario)?.seeds.map((r) => r[0]);
+    localStorage.setItem(keyOf(slot), JSON.stringify({ meta: { player: s.player, month: s.month, savedAt: Date.now(), scenario: s.scenario }, state: s, provIds }));
     return true;
   } catch {
     return false;
@@ -30,10 +81,11 @@ export function loadGame(slot = 0): State | null {
   try {
     const raw = localStorage.getItem(keyOf(slot));
     if (!raw) return null;
-    const data = JSON.parse(raw) as { state?: State };
+    const data = JSON.parse(raw) as { state?: State; provIds?: string[] };
     if (!data.state || data.state.version !== SAVE_VERSION) return null;
     data.state.scenario ??= 'warring';
-    if (!fitsMap(data.state)) return null;
+    if (!fitsMap(data.state, data.provIds)) return null;
+    migrateMap(data.state, data.provIds);
     for (const p of data.state.provs) p.guard ??= 0; // v0.1.0 存档没有驻军字段
     data.state.scenario ??= 'warring'; // v0.4.0 前只有战国剧本
     data.state.endless ??= false; // v0.3.1 前没有继续征战
@@ -48,10 +100,10 @@ export function saveMeta(slot = 0): SaveMeta | null {
   try {
     const raw = localStorage.getItem(keyOf(slot));
     if (!raw) return null;
-    const data = JSON.parse(raw) as { meta?: SaveMeta; state?: State };
+    const data = JSON.parse(raw) as { meta?: SaveMeta; state?: State; provIds?: string[] };
     if (!data.state || data.state.version !== SAVE_VERSION || data.state.ended) return null;
     data.state.scenario ??= 'warring';
-    if (!fitsMap(data.state)) return null;
+    if (!fitsMap(data.state, data.provIds)) return null;
     return data.meta ? { ...data.meta, scenario: data.meta.scenario ?? data.state.scenario ?? 'warring' } : null;
   } catch {
     return null;
