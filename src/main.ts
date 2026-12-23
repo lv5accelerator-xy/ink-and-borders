@@ -3,7 +3,7 @@ import { runAI } from './ai';
 import { AudioEvents, GameAudio } from './audio';
 import { Renderer, formatTroops } from './render';
 import { clearSave, listSaves, loadGame, loadSettings, saveGame, saveMeta, storeSettings } from './save';
-import { TPS, step, defenseOf, generalOf, type Difficulty, type State } from './sim';
+import { TPS, step, defenseOf, generalOf, generalsOf, generalCell, postOf, type Difficulty, type State } from './sim';
 import { newGame as createGame } from './sim';
 import { UI, etaText, type UIHost } from './ui';
 import { buildWorld, type World } from './world';
@@ -175,7 +175,7 @@ function loop(now: number) {
     renderer.cam.y += (gy - renderer.cam.y) * k;
     renderer.cam.zoom += (camGoal.zoom - renderer.cam.zoom) * k;
   }
-  renderer.draw(state ?? preview, state ? host.selected : -1, now);
+  renderer.draw(state ?? preview, state ? host.selected : -1, now, state ? ui.planning : null);
   ui.frame();
   requestAnimationFrame(loop);
 }
@@ -238,6 +238,16 @@ canvas.addEventListener('pointermove', (e) => {
         const gn = generalOf(state, { kind: 'atk', id: a.id });
         lines.push(`${state.nations[a.by].name}军 ${formatTroops(a.troops)}${gn ? `（${gn.nm}）` : ''} 对 守约 ${formatTroops(def)} · ${Math.floor(a.progress * 100)}%${etaText(a)}`);
       }
+      for (const g of generalsOf(state)) {
+        if (generalCell(state, g) !== prov) continue;
+        const k = postOf(state, g)!.kind;
+        lines.push(`${state.nations[g.nation].name} · ${g.nm}（${k === 'atk' ? '督战' : k === 'gov' ? '派驻' : '坐镇'}）`);
+      }
+      for (const [gid, plan] of Object.entries(state.plans ?? {})) {
+        const i = plan.indexOf(prov);
+        const g = generalsOf(state, state.player).find((x) => x.id === gid);
+        if (i >= 0 && g) lines.push(`${g.nm}的进攻计划第 ${i + 1} 站`);
+      }
       tooltip.textContent = lines.join('\n');
       tooltip.hidden = false;
       tooltip.style.transform = `translate(${e.clientX + 14}px, ${e.clientY + 12}px)`;
@@ -252,7 +262,8 @@ function endPointer(e: PointerEvent) {
   if (wasTap && e.button === 0 && state) {
     const p = local(e);
     const prov = renderer.provAt(p.x, p.y);
-    if (e.shiftKey && prov >= 0) ui.order(prov);
+    if (ui.planning && prov >= 0) ui.planTap(prov);
+    else if (e.shiftKey && prov >= 0) ui.order(prov);
     else host.select(prov);
   }
   if (!pointers.size) dragFrom = null;
@@ -279,7 +290,7 @@ window.addEventListener('keydown', (e) => {
   if (!state || !ui.inGame || (e.target as HTMLElement).tagName === 'INPUT') return;
   if (e.code === 'Space') { e.preventDefault(); host.setSpeed(host.speed ? 0 : lastSpeed); }
   else if (/^Digit[0-5]$/.test(e.code)) host.setSpeed(Number(e.code.slice(5)));
-  else if (e.code === 'Escape') host.select(-1);
+  else if (e.code === 'Escape') { if (ui.planning) ui.planning = null; else host.select(-1); }
   else if (e.code === 'KeyQ') {
     // 依次跳到受攻的本国城邑
     const hit = [...new Set(state.attacks.filter((a) => a.by !== state!.player && state!.provs[a.target].controller === state!.player).map((a) => a.target))];

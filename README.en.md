@@ -16,15 +16,15 @@ A single-player, real-time map-painting strategy game set in classic campaigns o
 - **Real-time expansion**: send a share of your troops into a neighboring province and watch your color spread. You can pause, or play at five speeds.
 - **Defense**: automatic garrisons answer attacks up to a limit you set, and an alert list shows cities under attack.
 - **Terrain and supply**: mountains, passes and great rivers slow attackers, and campaigns far from your core land advance more slowly.
-- **Generals and city traits**: 35 historical generals serve in the years they were active; 51 cities have traits such as horses, salt and iron, granaries or famous capitals.
+- **Generals and city traits**: 231 historical figures serve in the years they were active, most playable powers having three attack generals, three defenders and three civil officials. Civil officials posted to a city bring gold, more in cities with horses, salt and iron, granaries or famous capitals (51 cities have such traits). An attack general can be given a plan: click towns in order and he takes them one after another. Seals on the map show where each general is.
 - **Diplomacy**: claims, war score, separate peace, alliances, and coalitions that form against powers with a bad reputation.
 - **History**: scripted historical events, changes of ruler, and an optional historical mode in which computer powers follow the real timeline.
-- **Goals**: historical objectives, 26 achievements, and an ending that compares your chronicle with real history.
+- **Goals**: five to seven historical objectives per playable power, 26 achievements, and an ending that compares your chronicle with real history.
 - **Winning**: hold at least 60% of the land or eliminate every rival. When the scenario's years run out, the largest power wins.
 
 ## Current version
 
-**v0.20.0**. Version notes are written in Chinese only: see [当前版本](README.md#当前版本) and the [changelog](CHANGELOG.md).
+**v0.21.0**. Version notes are written in Chinese only: see [当前版本](README.md#当前版本) and the [changelog](CHANGELOG.md).
 
 ## Running locally
 

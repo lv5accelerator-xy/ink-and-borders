@@ -5,7 +5,7 @@ import { describe, expect, test } from 'vitest';
 import { buildWorld } from '../src/world';
 import { newGame, step, applyPeace, joinWar, refuseCall, TICKS_PER_MONTH, realmShare, reinforce, recallGuard, launchAttack, rivalsOf, guardCap, troopCap, troopRegen, graceMult, STALL_TICKS, CREEP_TICKS, defenseOf, guardTotal, traitOf, attackMult, lootOf, momentumOf, continueConquest, remainingRivals, declareWar, inviteAlly, goalProgress, ultimatumTarget, cedeProv, truceUntil, returnCity, curbMult, DEFECT_MONTHS, atWar, hasClaim, lendJingTerms, lendJing, sphereBlocks, cessionPlan, monthlyIncome, wouldSplit, coalitionThreat, sideOf, upgradeTech, techCost, TECH_MAX, type State } from '../src/sim';
 import { runAI } from '../src/ai';
-import { SCENARIOS, NATIONS, setScenario, battleYear, playableOf } from '../src/scenario';
+import { SCENARIOS, SCENARIO, NATIONS, setScenario, battleYear, playableOf } from '../src/scenario';
 import { battleState } from '../src/sim';
 
 const world = buildWorld();
@@ -304,6 +304,8 @@ describe('attacks pushed back by reinforcements', () => {
   /** 赵军先占上风，打到一半秦军大举增援，把攻势压住 */
   function pushedBack(player: string) {
     const s = newGame(world, player, 'normal', 5);
+    // 只看攻势受挫的处理：名将都按兵不动
+    s.posts = {}; s.pinned = Object.fromEntries((SCENARIO.generals ?? []).map((g) => [g.id, true]));
     const target = s.provs.findIndex((p, i) => p.controller === 'qin' && world.provs[i].neighbors.some((n) => s.provs[n].controller === 'zhao'));
     s.nations.zhao.troops = 50000;
     s.nations.qin.troops = troopCap(s, world, 'qin');
@@ -505,13 +507,14 @@ describe('infamy tools', () => {
 });
 
 describe('historical goals', () => {
-  test('every playable nation has three goals, none already met at the start', () => {
+  test('every playable nation has five to seven goals, none already met at the start', () => {
     for (const sc of SCENARIOS) {
       setScenario(sc.id);
       const w = buildWorld();
       for (const n of sc.nations.filter((x) => !x.minor)) {
         const s = newGame(w, n.id, 'normal', 2);
-        expect(s.goals?.length, `${sc.id}:${n.id}`).toBe(3);
+        expect(s.goals?.length, `${sc.id}:${n.id}`).toBeGreaterThanOrEqual(5);
+        expect(s.goals!.length).toBeLessThanOrEqual(7);
         for (const g of s.goals!) {
           if (g.take) for (const id of g.take) expect(w.byId.has(id), `${sc.id}:${n.id}:${id}`).toBe(true);
           expect(goalProgress(s, w, g).done, `${sc.id}:${n.id}:${g.title}`).toBe(false);
@@ -1420,5 +1423,121 @@ describe('generals, supply and save migration', () => {
     s.ach = { coal: { 5: [oldIds.indexOf('xiakou'), oldIds.indexOf('gone')] } };
     expect(migrateMap(s, oldIds).ach?.coal).toEqual({ 5: [ids.indexOf('xiakou')] });
     sc.setScenario('warring');
+  });
+});
+
+describe('generals: attack, defence and civil roles', () => {
+  /** 史料只留下少数人物的势力：攻、守、内政不足三位。 */
+  const THIN = new Set(['warring:han', 'warring:yan', 'chuhan:qi', 'chuhan:zhao', 'chuhan:yan', 'chuhan:wei', 'chuhan:jiujiang', 'sanguo:liang', 'suimo:qinxue', 'suimo:liangxiao', 'suimo:wu']);
+  test('every playable nation has three generals of each role, ids are unique', async () => {
+    const sc = await import('../src/scenario');
+    for (const def of SCENARIOS) {
+      const gens = def.generals ?? [];
+      expect(new Set(gens.map((g) => g.id)).size, def.id).toBe(gens.length);
+      for (const g of gens) expect(def.nations.some((n) => n.id === g.nation), `${def.id}:${g.id}`).toBe(true);
+      for (const n of playableOf(def)) {
+        for (const r of ['atk', 'def', 'gov'] as const) {
+          const c = gens.filter((g) => g.nation === n.id && sc.roleOf(g) === r).length;
+          if (THIN.has(`${def.id}:${n.id}`)) expect(c, `${def.id}:${n.id}:${r}`).toBeLessThanOrEqual(3);
+          else expect(c, `${def.id}:${n.id}:${r}`).toBe(3);
+        }
+      }
+    }
+  });
+
+  test('civil officials are posted to own towns and bring gold; special produce gives more', async () => {
+    const sim = await import('../src/sim');
+    setScenario('warring');
+    const w = buildWorld();
+    const s = sim.newGame(w, 'qin', 'normal', 3);
+    s.events = [];
+    const before = monthlyIncome(s, 'qin');
+    for (let i = 0; i < 10; i++) sim.step(s, w);
+    expect(s.posts?.fanju?.kind).toBe('gov');
+    const at = (s.posts!.fanju as { p: number }).p;
+    expect(s.provs[at].owner).toBe('qin');
+    expect(monthlyIncome(s, 'qin')).toBeGreaterThan(before);
+    const fanju = SCENARIO.generals!.find((g) => g.id === 'fanju')!;
+    // 盐铁之地（蜀）比同等发展的寻常城多出金
+    const shu = w.byId.get('shu')!, yong = w.byId.get('yong')!;
+    const plain = sim.govYield(s, fanju, yong).gold / (0.8 + 0.25 * s.provs[yong].dev);
+    expect(sim.govYield(s, fanju, shu).gold).toBeGreaterThan((0.8 + 0.25 * s.provs[shu].dev) * plain + 2);
+    // 马场之地给攻城加成
+    const beidi = w.byId.get('beidi')!;
+    expect(sim.govYield(s, fanju, beidi).atk).toBeGreaterThan(0);
+    // 内政官不能督战、坐镇；攻将不能派驻
+    sim.assignGeneral(s, 'fanju', { kind: 'prov', p: yong });
+    expect(s.posts!.fanju).toEqual({ kind: 'gov', p: at });
+    sim.assignGeneral(s, 'baiqi', { kind: 'gov', p: yong });
+    expect(s.posts!.baiqi?.kind).not.toBe('gov');
+    sim.assignGeneral(s, 'fanju', { kind: 'gov', p: beidi });
+    expect(sim.postOf(s, fanju)).toEqual({ kind: 'gov', p: beidi });
+    const a0 = attackMult(s, 'qin');
+    sim.assignGeneral(s, 'fanju', { kind: 'gov', p: yong });
+    expect(attackMult(s, 'qin')).toBeLessThan(a0);
+  });
+
+  test('an attack general follows his plan town by town', async () => {
+    const sim = await import('../src/sim');
+    setScenario('warring');
+    const w = buildWorld();
+    const s = sim.newGame(w, 'qin', 'normal', 4);
+    s.events = [];
+    const a1 = w.byId.get('changping')!;
+    const a2 = w.provs[a1].neighbors.find((n) => s.provs[n].controller === 'zhao' && !w.provs[n].neighbors.some((m) => s.provs[m].controller === 'qin'))!;
+    expect(a2).toBeDefined();
+    s.nations.qin.troops = 40000;
+    sim.setPlan(s, 'baiqi', [a1, a2]);
+    expect(sim.startPlan(s, w, 'baiqi', 20000).ok).toBe(true);
+    const first = s.attacks.find((a) => a.by === 'qin' && a.target === a1)!;
+    expect(sim.generalOf(s, { kind: 'atk', id: first.id })?.id).toBe('baiqi');
+    expect(s.plans?.baiqi).toEqual([a2]);
+    first.progress = 0.999;
+    for (let i = 0; i < 3; i++) sim.step(s, w);
+    expect(s.provs[a1].controller).toBe('qin');
+    const second = s.attacks.find((a) => a.by === 'qin' && a.target === a2);
+    expect(second).toBeDefined();
+    expect(sim.postOf(s, SCENARIO.generals!.find((g) => g.id === 'baiqi')!)).toEqual({ kind: 'atk', id: second!.id });
+    expect(s.plans?.baiqi).toBeUndefined();
+  });
+
+  test('a plan town that cannot be attacked leaves the general waiting with his plan', async () => {
+    const sim = await import('../src/sim');
+    setScenario('warring');
+    const w = buildWorld();
+    const s = sim.newGame(w, 'qin', 'normal', 4);
+    s.events = [];
+    const a1 = w.byId.get('changping')!;
+    const far = w.byId.get('linzi')!; // 齐，未交战
+    s.nations.qin.troops = 40000;
+    sim.setPlan(s, 'baiqi', [a1, far]);
+    sim.startPlan(s, w, 'baiqi', 20000);
+    s.attacks.find((a) => a.target === a1)!.progress = 0.999;
+    for (let i = 0; i < 3; i++) sim.step(s, w);
+    expect(s.attacks.some((a) => a.by === 'qin' && a.target === far)).toBe(false);
+    expect(s.plans?.baiqi).toEqual([far]);
+    expect(s.pinned?.baiqi).toBe(true);
+    for (let i = 0; i < 20; i++) sim.step(s, w);
+    expect(s.pinned?.baiqi).toBe(true); // 有计划在身，不交还自动调度
+  });
+
+  test('old saves: a general whose role changed is re-posted, and new goals are added', async () => {
+    const sim = await import('../src/sim');
+    const { addNewGoals } = await import('../src/save');
+    setScenario('sanguo');
+    const w = buildWorld();
+    const s = sim.newGame(w, 'shu', 'normal', 5);
+    s.events = [];
+    const xk = w.byId.get('xiakou')!;
+    s.posts = { zhugeliang: { kind: 'prov', p: xk } }; // v0.20 时诸葛亮是守将
+    const zgl = SCENARIO.generals!.find((g) => g.id === 'zhugeliang')!;
+    expect(sim.postOf(s, zgl)).toBe(null);
+    for (let i = 0; i < 10; i++) sim.step(s, w);
+    expect(s.posts.zhugeliang?.kind).toBe('gov');
+    const all = s.goals!.length;
+    s.goals = s.goals!.slice(0, 3);
+    addNewGoals(s);
+    expect(s.goals.length).toBe(all);
+    setScenario('warring');
   });
 });

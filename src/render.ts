@@ -1,9 +1,9 @@
 // 画面：地形底图 + 按格子着色的疆域层 + 河流、城邑、国名与进攻箭头。
-import { BATTLES, SCENARIO, type FeatureKind } from './scenario';
+import { BATTLES, GENERAL_KIND, SCENARIO, type FeatureKind, type GeneralDef } from './scenario';
 
 /** 地图上城名后的特性小字。 */
 const FEAT_GLYPH: Record<FeatureKind, string> = { horse: '·马', salt: '·盐', granary: '·仓', metro: '·都' };
-import { type State, allied, atWar, generalOf, rivalsOf, warsOf } from './sim';
+import { type State, allied, atWar, generalCell, generalOf, generalsOf, postOf, rivalsOf, warsOf } from './sim';
 import { type World, fillOrder } from './world';
 
 export const S = 3; // 每格像素（疆域层）
@@ -229,7 +229,7 @@ export class Renderer {
     }
   }
 
-  draw(s: State | null, selected: number, now: number) {
+  draw(s: State | null, selected: number, now: number, planning: { gen: string; draft: number[] } | null = null) {
     const ctx = this.ctx;
     const z = this.cam.zoom * this.dpr;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -255,6 +255,93 @@ export class Renderer {
     this.drawNationLabels(ctx, s);
     this.drawCities(ctx, s);
     this.drawAttacks(ctx, s, now);
+    this.drawPlans(ctx, s, planning);
+    this.drawGenerals(ctx, s, now);
+  }
+
+  private cellXY(p: number) { const g = this.world.provs[p]; return [(g.seedX + 0.5) * S, (g.seedY + 0.5) * S] as const; }
+
+  /** 攻将的进攻计划：从眼下所攻之城起，一站站连线、标号。正在排的计划画得更醒目。 */
+  private drawPlans(ctx: CanvasRenderingContext2D, s: State, planning: { gen: string; draft: number[] } | null) {
+    const z = this.cam.zoom;
+    const red = cssToken('--c-cinnabar', '#a8352a');
+    const routes: { from: number; list: number[]; live: boolean }[] = [];
+    for (const g of generalsOf(s, s.player)) {
+      const editing = planning?.gen === g.id;
+      const list = editing ? planning!.draft : s.plans?.[g.id];
+      if (!list?.length && !editing) continue;
+      const p = postOf(s, g);
+      const from = p?.kind === 'atk' ? s.attacks.find((a) => a.id === p.id)?.target ?? -1 : -1;
+      routes.push({ from, list: list ?? [], live: editing });
+    }
+    const fs = Math.max(4, 10 / z);
+    for (const r of routes) {
+      const pts = [...(r.from >= 0 ? [r.from] : []), ...r.list].map((p) => this.cellXY(p));
+      ctx.lineWidth = (r.live ? 2.6 : 1.6) / Math.max(0.8, z * 0.6);
+      ctx.strokeStyle = r.live ? red : 'rgba(168,53,42,0.75)';
+      ctx.setLineDash([5 / z, 4 / z]);
+      ctx.beginPath();
+      pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.font = `700 ${fs}px "PingFang SC","Microsoft YaHei",sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      r.list.forEach((p, i) => {
+        const [x, y] = this.cellXY(p);
+        const rad = fs * 0.75;
+        ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2);
+        ctx.fillStyle = r.live ? red : 'rgba(168,53,42,0.85)'; ctx.fill();
+        ctx.lineWidth = fs * 0.15; ctx.strokeStyle = '#fff3dc'; ctx.stroke();
+        ctx.fillStyle = '#fff8e8'; ctx.fillText(String(i + 1), x, y + fs * 0.03);
+      });
+    }
+    ctx.textAlign = 'left';
+  }
+
+  /** 名将所在之城上盖一枚印：你的名将是朱印、写全名，他国名将用本国颜色，放大后才写全名。 */
+  private drawGenerals(ctx: CanvasRenderingContext2D, s: State, now: number) {
+    const z = this.cam.zoom;
+    const at = new Map<number, GeneralDef[]>();
+    for (const g of generalsOf(s)) {
+      const c = generalCell(s, g);
+      if (c < 0) continue;
+      // 他国名将：缩小看全图时只标与你相干的（来攻你的城、守你在攻的城）
+      if (g.nation !== s.player && z < 2 && s.provs[c].controller !== s.player && !s.attacks.some((a) => a.target === c && a.by === s.player)) continue;
+      (at.get(c) ?? at.set(c, []).get(c)!).push(g);
+    }
+    const red = cssToken('--c-cinnabar', '#a8352a');
+    const fs = Math.max(4.5, 11 / z);
+    ctx.font = `700 ${fs}px "PingFang SC","Microsoft YaHei",sans-serif`;
+    ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+    const pulse = 0.55 + 0.45 * Math.sin(now / 260);
+    for (const [c, gs] of at) {
+      const [x, y] = this.cellXY(c);
+      gs.sort((a, b) => Number(b.nation === s.player) - Number(a.nation === s.player));
+      if (gs.some((g) => g.nation === s.player)) {
+        // 你的名将所在：城外一圈朱色光环
+        ctx.beginPath(); ctx.arc(x, y, fs * 1.1, 0, Math.PI * 2);
+        ctx.lineWidth = fs * 0.22; ctx.strokeStyle = `rgba(168,53,42,${0.35 + 0.4 * pulse})`; ctx.stroke();
+      }
+      gs.forEach((g, i) => {
+        const mine = g.nation === s.player;
+        const text = mine || z > 2.6 ? `${GENERAL_KIND[g.kind]}·${g.nm}` : g.nm.slice(0, 1);
+        ctx.font = `700 ${mine ? fs : fs * 0.85}px "PingFang SC","Microsoft YaHei",sans-serif`;
+        const w = ctx.measureText(text).width + fs * 0.6, h = fs * 1.35;
+        const bx = x, by = y - fs * 1.9 - i * (h + fs * 0.2);
+        ctx.fillStyle = mine ? red : s.nations[g.nation].color;
+        ctx.strokeStyle = mine ? '#fff3dc' : 'rgba(20,14,8,0.9)';
+        ctx.lineWidth = fs * 0.14;
+        ctx.beginPath();
+        const r = fs * 0.2;
+        ctx.roundRect ? ctx.roundRect(bx - w / 2, by - h / 2, w, h, r) : ctx.rect(bx - w / 2, by - h / 2, w, h);
+        ctx.fill(); ctx.stroke();
+        ctx.lineWidth = fs * 0.22; ctx.strokeStyle = 'rgba(20,14,8,0.55)';
+        ctx.fillStyle = '#fff8e8';
+        if (!mine) ctx.strokeText(text, bx, by + fs * 0.04);
+        ctx.fillText(text, bx, by + fs * 0.04);
+      });
+    }
+    ctx.textAlign = 'left';
   }
 
   /** 前线：玩家与交战国接壤的边界，按格子边算出，再等距取点。 */
