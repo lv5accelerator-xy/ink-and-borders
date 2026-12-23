@@ -1,6 +1,6 @@
 // 界面：开局、顶栏、城邑与外交面板、战争与议和、事件弹窗、结局。
 import { keepScroll } from './scroll';
-import { BATTLES, FEATURES, GENERAL_KIND, NATIONS, PLAYABLE, END_YEAR, SCENARIOS, battleYear, playableOf, scenarioById, setScenario, spanLabel, yearLabel } from './scenario';
+import { BATTLES, FEATURES, GENERAL_KIND, ROLE_NAME, roleOf, type GeneralDef, type GeneralRole, NATIONS, PLAYABLE, END_YEAR, START_YEAR, SCENARIOS, battleYear, playableOf, scenarioById, setScenario, spanLabel, yearLabel } from './scenario';
 import {
   COST, RECRUIT_COST, graceLeft, remainingRivals, continueConquest, CLAIM_MONTHS, totalMonths, WIN_SHARE,
   type Building, type Difficulty, type PlayerEvent, type State, type War,
@@ -9,7 +9,7 @@ import {
   monthlyIncome, nameOf, overextension, peaceAcceptable, peaceCost, provinceCost, realmShare, recruit, refuseCall,
   retreat, sendGift, sideOf, troopCap, troopRegen, momentumOf, traitOf, MOMENTUM_STEP, TICKS_PER_MONTH, truceUntil, warScore, warsOf, reinforce, recallGuard, incomingAttacks, rivalsOf, guardCap, guardTotal,
   featureOf,
-  generalsOf, generalOf, postOf, assignGeneral, unpinGeneral, supplyHops, supplyMult, SUPPLY_FREE, type Attack,
+  generalsOf, generalOf, postOf, assignGeneral, unpinGeneral, rosterOf, govYield, setPlan, startPlan, supplyHops, supplyMult, SUPPLY_FREE, type Attack,
 } from './sim';
 import { formatTroops } from './render';
 import { GOALS, rewardText, type GoalDef } from './goals';
@@ -21,6 +21,10 @@ import type { World } from './world';
 
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const fmt = (n: number) => Math.round(n).toLocaleString('zh-CN');
+/** 内政官派驻一城的产出，写成“+3.2 金/月 · 攻城 +5%”。 */
+function govText(y: { gold: number; atk: number; regen: number }) {
+  return [`+${y.gold.toFixed(1)} 金/月`, y.atk ? `攻城 +${(y.atk * 100).toFixed(1)}%` : '', y.regen ? `回兵 +${(y.regen * 100).toFixed(1)}%` : ''].filter(Boolean).join(' · ');
+}
 
 export interface UIHost {
   world: World;
@@ -356,7 +360,7 @@ export class UI {
       <li><b>方针：</b>每灭一国可选一年为期的方针：休养生息（兵力回复快三成）、厉兵秣马（攻城快一成半）、怀柔远人（恶名降得快一倍，新地化为本土快半年）。</li>
       <li><b>劝退合纵：</b>恶名面板里列出合纵各国的参战意愿，意愿不高的可以花钱劝退。</li>
       <li><b>地块特性：</b>地图上城名后标·马、·盐、·仓、·都。马场每处攻城 +4%，盐铁每月 +2 金，粮仓每处兵力回复 +8%，名都每月 +1.5 金、守备 +15%；须据有且未被占。</li>
-      <li><b>名将：</b>左栏“名将”列出你的名将。攻将督战攻城更快，守将坐镇守备更强，水将渡水不受阻。默认自动调度，点城邑可亲自派遣。</li>
+      <li><b>名将：</b>每国有攻、守、内政三类名将，左栏“名将”全数列出。攻将督战攻城更快，水将渡水不受阻；守将坐镇守备更强；内政官派驻城邑每月出金，派到马场、盐铁、粮仓、名都另有加成。默认自动调度，点城邑可亲自派遣。攻将点“排计划”后在地图上依次点城，打下一城就带余部接着打下一城。地图上的朱印标出各将所在。</li>
       <li><b>远征：</b>离本土两程之外，每多一程攻城慢 6%，至多三成。</li>
       <li><b>快捷：</b>按 Q 依次跳到告急城邑；鼠标停在受攻的城邑上可看攻守兵力和预计破城时间。</li>
       <li><b>君位更替：</b>到了史实年份，诸国会换君主或国号，如曹操薨后曹丕嗣位、玄武门之变后李世民即位。</li>
@@ -434,7 +438,7 @@ export class UI {
     }
     const sig = [this.tut, s.goals?.filter((g) => g.done).length ?? 0, sel, s.mapVersion, s.month, s.events.length, s.attacks.filter((a) => a.by === s.player).length, s.wars.length,
       s.claims.length, s.alliances.length, Math.floor(me.gold / 5), this.host.speed, this.peaceWar, this.panelOpen, this.leftOpen, s.ended ? 1 : 0,
-      this.threats(s).map((a) => a.id).join(','), sel >= 0 ? Math.round(s.provs[sel].guard / 100) : 0, JSON.stringify(s.posts ?? {}), JSON.stringify(s.pinned ?? {})].join('|');
+      this.threats(s).map((a) => a.id).join(','), sel >= 0 ? Math.round(s.provs[sel].guard / 100) : 0, JSON.stringify(s.posts ?? {}), JSON.stringify(s.pinned ?? {}), JSON.stringify(s.plans ?? {}), JSON.stringify(this.planning)].join('|');
     if (sig !== this.sig) { this.sig = sig; this.render(s); }
     this.live();
     for (const a of trackAchievements(s, this.host.world)) this.achPop(a);
@@ -519,13 +523,7 @@ export class UI {
         <button class="btn tiny" data-a="tech" data-id="${t}" ${full || me.gold < cost ? 'disabled' : ''} title="${full ? '已满级' : `升到 ${lv + 1} 级：${TECH[t].what} +${Math.round(TECH[t].step * (lv + 1) * 100)}%`}">${full ? '满级' : `升级 · ${cost} 金`}</button></div>`;
     }).join('')}</div>`;
 
-    const myGens = generalsOf(s, s.player);
-    const gensHtml = myGens.length ? `<div class="card gens"><h3 title="名将自动随最大一路进攻或去守最危急的城；在城邑面板里可以亲自安排">名将</h3>${myGens.map((g) => {
-      const p = postOf(s, g);
-      const where = !p ? '待命' : p.kind === 'atk' ? `督战 · ${esc(w.provs[s.attacks.find((a) => a.id === p.id)?.target ?? 0].name)}` : `坐镇 · ${esc(w.provs[p.p].name)}`;
-      return `<div class="row" title="${esc(g.bio)}"><b>${esc(g.nm)}</b><small class="lv">${GENERAL_KIND[g.kind]} +${Math.round(g.v * 100)}%</small><small class="muted">${where}</small>
-        ${s.pinned?.[g.id] ? `<button class="btn tiny" data-a="gen-auto" data-id="${g.id}" title="交还自动调度">自动</button>` : ''}</div>`;
-    }).join('')}<small class="muted">攻将随军攻城更快，守将坐镇守备更强，水将渡水不受阻。点城邑可亲自派遣。</small></div>` : '';
+    const gensHtml = this.gensCard(s);
 
     const myAttacks = s.attacks.filter((a) => a.by === s.player);
     const attacks = myAttacks.length ? `<div class="card"><h3>进军中</h3>${myAttacks.map((a) => `<div class="row">
@@ -610,12 +608,22 @@ export class UI {
     }
     else if (!isMine || occupied) parts.push(`<p class="muted small">无法进攻：${ca.why}</p>`);
     if (mine) parts.push(`<button class="btn wide" data-a="retreat" data-id="${mine.id}">撤军</button>`);
-    const myGens = generalsOf(s, s.player);
+    const myGens = generalsOf(s, s.player).filter((x) => roleOf(x) !== 'gov');
     if (myGens.length && (mine || pr.controller === s.player)) {
       const post = mine ? { kind: 'atk' as const, id: mine.id } : { kind: 'prov' as const, p };
       const here = generalOf(s, post);
-      parts.push(`<div class="gen-pick"><small class="muted">${here ? `${esc(here.nm)}${mine ? '督战' : '坐镇'}于此` : mine ? '派名将督战：' : '派名将坐镇：'}</small>${myGens.filter((g) => g.id !== here?.id).map((g) =>
+      parts.push(`<div class="gen-pick"><small class="muted">${here ? `${esc(here.nm)}${mine ? '督战' : '坐镇'}于此` : mine ? '派将督战：' : '派将坐镇：'}</small>${myGens.filter((g) => g.id !== here?.id).map((g) =>
         `<button class="btn tiny" data-a="gen-post" data-id="${g.id}|${mine ? `a${mine.id}` : `p${p}`}" title="${esc(g.bio)}">${esc(g.nm)} · ${GENERAL_KIND[g.kind]}</button>`).join('')}${here ? `<button class="btn tiny" data-a="gen-recall" data-id="${here.id}">召回${esc(here.nm)}</button>` : ''}</div>`);
+    }
+    const myGov = generalsOf(s, s.player).filter((x) => roleOf(x) === 'gov');
+    if (myGov.length && pr.owner === s.player && pr.controller === s.player) {
+      const here = generalOf(s, { kind: 'gov', p });
+      parts.push(`<div class="gen-pick gov"><small class="muted">${here ? `${esc(here.nm)}派驻于此：${govText(govYield(s, here, p))}` : '派内政官：'}</small>${myGov.filter((g) => g.id !== here?.id).map((g) =>
+        `<button class="btn tiny" data-a="gen-post" data-id="${g.id}|g${p}" title="${esc(g.bio)}：在此${govText(govYield(s, g, p))}">${esc(g.nm)} · ${govText(govYield(s, g, p)).replace(' 金/月', '金')}</button>`).join('')}${here ? `<button class="btn tiny" data-a="gen-recall" data-id="${here.id}">召回${esc(here.nm)}</button>` : ''}</div>`);
+    }
+    if (this.planning && pr.controller !== s.player) {
+      const d = this.planning.draft, i = d.indexOf(p);
+      parts.push(`<button class="btn wide" data-a="plan-tap" data-id="${p}">${i >= 0 ? `从计划中去掉（第 ${i + 1} 站）` : `加入计划（第 ${d.length + 1} 站）`}</button>`);
     }
     if (pr.controller === s.player) {
       const inc = incomingAttacks(s, p);
@@ -708,6 +716,7 @@ export class UI {
   }
 
   private hintBar(s: State) {
+    if (this.planning) return this.planBar(s);
     if (this.tut >= 0) return this.tutBar(s);
     const h = this.hintFor(s);
     if (!h) return '';
@@ -1136,9 +1145,15 @@ export class UI {
       case 'close-modal': this.closeModal(); break;
       case 'close': this.host.select(-1); break;
       case 'goto': this.host.focusProv(Number(id)); this.host.select(Number(id)); break;
-      case 'gen-post': { const [gid, ps] = id.split('|'); assignGeneral(s, gid, ps[0] === 'a' ? { kind: 'atk', id: Number(ps.slice(1)) } : { kind: 'prov', p: Number(ps.slice(1)) }); this.render(s); break; }
+      case 'gen-post': { const [gid, ps] = id.split('|'); const n = Number(ps.slice(1)); assignGeneral(s, gid, ps[0] === 'a' ? { kind: 'atk', id: n } : ps[0] === 'g' ? { kind: 'gov', p: n } : { kind: 'prov', p: n }); this.render(s); break; }
+      case 'gen-plan': { this.planning = { gen: id, draft: [...(s.plans?.[id] ?? [])] }; this.render(s); break; }
+      case 'plan-tap': this.planTap(Number(id)); break;
+      case 'plan-clear': if (this.planning) { this.planning.draft = []; this.render(s); } break;
+      case 'plan-cancel': this.planning = null; this.render(s); break;
+      case 'plan-go': this.planGo(); break;
+      case 'gen-go': { const r = startPlan(s, w, id, Math.floor(s.nations[me].troops * this.host.ratio)); this.toast(r.ok ? '按计划出征。' : r.why!, r.ok ? 'ok' : 'bad'); this.render(s); break; }
       case 'gen-recall': assignGeneral(s, id, null); this.render(s); break;
-      case 'gen-auto': unpinGeneral(s, id); this.render(s); break;
+      case 'gen-auto': unpinGeneral(s, id); if (s.plans) delete s.plans[id]; this.render(s); break;
       case 'trait': this.showTrait(s, id); break;
       case 'auto-def': this.host.setDefend(!this.host.defendOn, this.host.defendRatio); this.toast(this.host.defendOn ? '自动守土已开：城邑被攻时自动派兵，敌退收兵。' : '自动守土已关。'); this.sig = ''; break;
       case 'recruit': { const r = recruit(s, w, me); this.toast(r.ok ? `募得 ${formatTroops(r.added!)} 兵。` : r.why!, r.ok ? 'ok' : 'bad'); break; }
@@ -1229,6 +1244,86 @@ export class UI {
     const a = launchAttack(s, this.host.world, s.player, p, troops);
     if (!a) this.toast('兵力不足，至少要 50 人。', 'bad');
     this.sig = '';
+  }
+
+  // ---------- 名将 ----------
+
+  /** 正在给某攻将排进攻计划：draft 是依次要攻的城。 */
+  planning: { gen: string; draft: number[] } | null = null;
+
+  /** 左栏名将：攻、守、内政三栏，本国全部名将都列出，未出仕、已不在的灰显。 */
+  private gensCard(s: State) {
+    const w = this.host.world;
+    const roster = rosterOf(s.player);
+    if (!roster.length) return '';
+    const live = new Set(generalsOf(s, s.player).map((g) => g.id));
+    const yearOf = (m: number) => yearLabel(START_YEAR + Math.floor(m / 12));
+    const row = (g: GeneralDef) => {
+      const tag = `<small class="lv">${GENERAL_KIND[g.kind]} +${Math.round(g.v * 100)}%</small>`;
+      if (!live.has(g.id)) {
+        const when = s.month < (g.from ?? 0) ? `${yearOf(g.from!)}年起` : '已不在';
+        return `<div class="row off" title="${esc(g.bio)}"><b>${esc(g.nm)}</b>${tag}<small class="muted">${when}</small></div>`;
+      }
+      const p = postOf(s, g);
+      const where = !p ? '待命'
+        : p.kind === 'atk' ? `督战 · ${esc(w.provs[s.attacks.find((a) => a.id === p.id)?.target ?? 0].name)}`
+        : p.kind === 'gov' ? `派驻 · ${esc(w.provs[p.p].name)} ${govText(govYield(s, g, p.p))}`
+        : `坐镇 · ${esc(w.provs[p.p].name)}`;
+      const plan = s.plans?.[g.id];
+      const goto = p ? (p.kind === 'atk' ? s.attacks.find((a) => a.id === p.id)?.target : p.p) : undefined;
+      const btns = [
+        goto !== undefined ? `<button class="btn tiny ghost" data-a="goto" data-id="${goto}" title="在地图上找到${esc(g.nm)}">看</button>` : '',
+        roleOf(g) === 'atk' ? `<button class="btn tiny" data-a="gen-plan" data-id="${g.id}" title="在地图上依次点城，${esc(g.nm)}打下一城就带余部接着打下一城">${plan ? '改计划' : '排计划'}</button>` : '',
+        plan && !p ? `<button class="btn tiny primary" data-a="gen-go" data-id="${g.id}" title="按出兵比例出兵，去打计划里的第一座城">出征</button>` : '',
+        s.pinned?.[g.id] ? `<button class="btn tiny" data-a="gen-auto" data-id="${g.id}" title="交还自动调度${plan ? '，计划作废' : ''}">自动</button>` : '',
+      ].join('');
+      const planLine = plan?.length ? `<small class="plan-line">计划：${plan.map((x) => esc(w.provs[x].name)).join(' → ')}</small>` : '';
+      return `<div class="row" title="${esc(g.bio)}"><b>${esc(g.nm)}</b>${tag}<small class="muted">${where}</small>${btns}${planLine}</div>`;
+    };
+    const sect = (r: GeneralRole) => {
+      const gs = roster.filter((g) => roleOf(g) === r);
+      return gs.length ? `<div class="gen-sect"><h4>${ROLE_NAME[r]}</h4>${gs.map(row).join('')}</div>` : '';
+    };
+    return `<div class="card gens"><h3 title="名将自动调度；点城邑可亲自派遣，攻将可以排进攻计划">名将 <small class="muted">${live.size}/${roster.length}</small></h3>${sect('atk')}${sect('def')}${sect('gov')}
+      <small class="muted">攻将督战攻城更快，可排计划依次攻城；守将坐镇守备更强；内政官派驻城邑出金，派到马场、盐铁、粮仓、名都另有特产之利。地图上的朱印标出各将所在。</small></div>`;
+  }
+
+  private planBar(s: State) {
+    const pl = this.planning!;
+    const g = generalsOf(s, s.player).find((x) => x.id === pl.gen);
+    if (!g) { this.planning = null; return ''; }
+    const w = this.host.world;
+    const route = pl.draft.length ? pl.draft.map((p, i) => `${i + 1}.${esc(w.provs[p].name)}`).join(' → ') : '在地图上依次点要攻的城，再点一次去掉';
+    const busy = postOf(s, g)?.kind === 'atk';
+    return `<div class="hintbar plan"><b>${esc(g.nm)} · 进攻计划</b><span>${route}</span>
+      <button class="btn tiny primary" data-a="plan-go" ${pl.draft.length ? '' : 'disabled'} title="${busy ? '打完眼下这路，接着按计划打' : '按左栏出兵比例出兵，先打第一站'}">${busy ? '定下计划' : '出征'}</button>
+      <button class="btn tiny" data-a="plan-clear">清空</button><button class="btn tiny ghost" data-a="plan-cancel">取消</button></div>`;
+  }
+
+  /** 排计划时点地图：加入或去掉一座城。 */
+  planTap(p: number) {
+    const s = this.host.state();
+    if (!s || !this.planning || p < 0) return;
+    if (s.provs[p].controller === s.player) { this.toast('这座城已在你手里。', 'bad'); return; }
+    const d = this.planning.draft, i = d.indexOf(p);
+    if (i >= 0) d.splice(i, 1); else d.push(p);
+    this.host.select(p);
+    this.render(s);
+  }
+
+  private planGo() {
+    const s = this.host.state();
+    if (!s || !this.planning) return;
+    const { gen, draft } = this.planning;
+    setPlan(s, gen, draft);
+    this.planning = null;
+    const g = generalsOf(s, s.player).find((x) => x.id === gen);
+    if (g && postOf(s, g)?.kind !== 'atk' && draft.length) {
+      const r = startPlan(s, this.host.world, gen, Math.floor(s.nations[s.player].troops * this.host.ratio));
+      this.toast(r.ok ? `${g.nm}按计划出征。` : `计划已定，暂未出征：${r.why}`, r.ok ? 'ok' : 'bad');
+    } else if (g) this.toast(`${g.nm}打完眼下这路，接着按计划进攻。`);
+    this.sig = '';
+    this.render(s);
   }
 
   /** 右键或 Shift+点击：自己的城邑增援，别处进攻。 */

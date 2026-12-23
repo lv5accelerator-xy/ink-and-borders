@@ -1,6 +1,7 @@
 // 存档：浏览器本地（localStorage），只存游戏状态，地图每次由数据重新生成。
 import { SAVE_VERSION, type State } from './sim';
 import { scenarioById } from './scenario';
+import { GOALS } from './goals';
 
 /** 各版本新增的城邑（按先后，最近的在前）。旧存档没有记城邑名时，靠它推回当时的城邑表。 */
 const ADDED: Record<string, string[][]> = {
@@ -54,9 +55,16 @@ export function migrateMap(st: State, provIds?: string[]): State {
   if (st.ach) st.ach.siege = null;
   if (st.ach?.coal) for (const k of Object.keys(st.ach.coal)) st.ach.coal[k] = st.ach.coal[k].map(map).filter((i) => i >= 0);
   st.events = []; // 待处理的事件里也有城邑序号，搬家时一并放下
-  st.posts = {}; st.pinned = {}; // 名将的去处也按序号记着，重新调度
+  st.posts = {}; st.pinned = {}; st.plans = {}; // 名将的去处、进攻计划也按序号记着，重新调度
   st.mapVersion = (st.mapVersion ?? 1) + 1;
   return st;
+}
+
+/** 旧存档补上后来新加的历史目标（按标题对，已有的不动）。 */
+export function addNewGoals(st: State) {
+  const all = GOALS[`${st.scenario}:${st.player}`];
+  if (!all || !st.goals) return;
+  for (const g of all) if (!st.goals.some((x) => x.title === g.title)) st.goals.push({ ...g, done: false });
 }
 
 export const SAVE_KEY = 'ink-and-borders:save:v1';
@@ -91,6 +99,7 @@ export function loadGame(slot = 0): State | null {
     data.state.scenario ??= 'warring'; // v0.4.0 前只有战国剧本
     data.state.endless ??= false; // v0.3.1 前没有继续征战
     for (const n of Object.values(data.state.nations)) { n.momentum ??= 0; n.momentumUntil ??= 0; n.strength ??= 1; } // v0.3.0 前没有势如破竹
+    addNewGoals(data.state); // v0.21.0 各势力多了几条历史目标
     return data.state;
   } catch {
     return null;

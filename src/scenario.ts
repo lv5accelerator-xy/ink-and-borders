@@ -76,9 +76,13 @@ export interface ScenarioDef {
   generals?: GeneralDef[];
 }
 
-/** 名将。atk 督战攻城快，def 守城更稳，naval 渡水进攻不受阻且更快。 */
-export interface GeneralDef { id: string; nm: string; nation: string; kind: 'atk' | 'def' | 'naval'; v: number; from?: number; until?: number; bio: string }
-export const GENERAL_KIND: Record<GeneralDef['kind'], string> = { atk: '攻', def: '守', naval: '水' };
+/** 名将。atk 督战攻城快，def 守城更稳，naval 渡水进攻不受阻且更快（也算攻将），gov 内政：派驻城邑出金或加成当地特产。 */
+export interface GeneralDef { id: string; nm: string; nation: string; kind: 'atk' | 'def' | 'naval' | 'gov'; v: number; from?: number; until?: number; bio: string }
+export const GENERAL_KIND: Record<GeneralDef['kind'], string> = { atk: '攻', def: '守', naval: '水', gov: '政' };
+/** 名将的分工：攻（含水将）、守、内政。 */
+export type GeneralRole = 'atk' | 'def' | 'gov';
+export function roleOf(g: GeneralDef): GeneralRole { return g.kind === 'naval' ? 'atk' : g.kind; }
+export const ROLE_NAME: Record<GeneralRole, string> = { atk: '攻', def: '守', gov: '内政' };
 
 export interface Succession { key: string; id: string; at: number; after?: string; full?: string; name?: string; text: string; aiOnly?: boolean; holds?: string[] }
 
