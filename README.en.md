@@ -24,7 +24,7 @@ A single-player, real-time map-painting strategy game set in classic campaigns o
 
 ## Current version
 
-**v0.21.0**. Version notes are written in Chinese only: see [当前版本](README.md#当前版本) and the [changelog](CHANGELOG.md).
+**v0.21.1**. Version notes are written in Chinese only: see [当前版本](README.md#当前版本) and the [changelog](CHANGELOG.md).
 
 ## Running locally
 
