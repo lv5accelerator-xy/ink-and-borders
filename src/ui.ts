@@ -381,7 +381,7 @@ export class UI {
 
   enterGame(prologue = false) {
     this.screen = 'game';
-    document.body.classList.remove('on-front', 'front-blur');
+    this.clearFront();
     this.modal.className = '';
     this.modal.innerHTML = '';
     this.sig = '';
@@ -442,7 +442,8 @@ export class UI {
     if (sig !== this.sig) { this.sig = sig; this.render(s); }
     this.live();
     for (const a of trackAchievements(s, this.host.world)) this.achPop(a);
-    if (s.events.length && s.events[0].id !== this.eventShown && !this.peaceWar) this.showEvent(s, s.events[0]);
+    // 读档前情、开局序幕盖着时先不弹事件，等玩家点开再弹，免得把前情页顶掉、留下模糊的地图（#15）
+    if (s.events.length && s.events[0].id !== this.eventShown && !this.peaceWar && !this.frontCardUp) this.showEvent(s, s.events[0]);
     if (s.ended && !this.endShown) this.showEnd(s);
   }
 
@@ -1100,6 +1101,18 @@ export class UI {
   private closeModal() {
     this.modal.className = '';
     this.modal.innerHTML = '';
+    // 对局里关掉任何弹窗，都把前情页、序幕留下的模糊和隐藏一并撤掉（#15）
+    if (this.screen === 'game') this.clearFront();
+  }
+
+  /** 撤掉开局画面、序幕、读档前情加在 body 上的模糊与隐藏。 */
+  private clearFront() {
+    document.body.classList.remove('on-front', 'front-blur', 'in-prologue');
+  }
+
+  /** 对局中读档前情或开局序幕正盖在棋盘上。 */
+  private get frontCardUp() {
+    return this.screen === 'game' && this.modal.classList.contains('front');
   }
 
   // ---------- 点击 ----------
@@ -1119,8 +1132,8 @@ export class UI {
       case 'slow-pref': storeSlow(!slowPref()); this.renderFront(); return;
       case 'load-slot': this.host.continueGame(Number(id)); return;
       case 'prologue-go': {
-        document.body.classList.remove('on-front', 'front-blur', 'in-prologue'); this.closeModal();
-        if (tutPref().on && this.host.state()) { this.tut = 0; this.sig = ''; } else this.toast('已暂停。看清局势后按 1 或点 1× 开始。');
+        this.clearFront(); this.closeModal();
+        if (tutPref().on && this.host.state()) { this.tut = 0; this.sig = ''; } else if (!this.host.speed) this.toast('已暂停。看清局势后按 1 或点 1× 开始。');
         return;
       }
       case 'tut-toggle': { const t = tutPref(); t.on = !t.on; storeTut(t); return; }
@@ -1358,5 +1371,6 @@ export class UI {
 
   togglePanel(open: boolean) { this.panelOpen = open; }
   get inGame() { return this.screen === 'game'; }
-  get modalOpen() { return this.modal.className === 'show'; }
+  /** 有弹窗时棋盘暂停；读档前情、开局序幕盖着时也算（#15）。 */
+  get modalOpen() { return this.modal.classList.contains('show'); }
 }
