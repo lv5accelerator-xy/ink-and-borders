@@ -24,7 +24,7 @@ A single-player, real-time map-painting strategy game set in classic campaigns o
 
 ## Current version
 
-**v0.21.2**. Version notes are written in Chinese only: see [当前版本](README.md#当前版本) and the [changelog](CHANGELOG.md).
+**v0.22.0**. Version notes are written in Chinese only: see [当前版本](README.md#当前版本) and the [changelog](CHANGELOG.md).
 
 ## Running locally
 
@@ -43,9 +43,9 @@ npm run preview    # preview dist/
 
 | Action | How |
 | --- | --- |
-| Select a province | Click or tap |
-| Attack | Select an enemy province and press the attack button, or right-click / Shift+click it |
-| Reinforce | Use the alert list, or right-click / Shift+click your own city |
+| Select a province | Click or tap, or use the arrow keys to move to the neighbor in that direction |
+| Attack | Select an enemy province and press the attack button or Enter, or right-click / Shift+click it |
+| Reinforce | Use the alert list, or select your own city and press Enter, or right-click / Shift+click it |
 | Pan and zoom | Drag and scroll; two fingers on a phone |
 | Pause and speed | Space; number keys 0–5 |
 | Jump to a city under attack | Q |

@@ -373,7 +373,7 @@ export class UI {
       <li><b>史实模式：</b>选国时可勾选。电脑各国不再自行开战，而是照史实年月扩张、灭国（比如前230年秦灭韩、219年吕蒙取荆州），史事到期必发。你执掌的一方不受约束；史实上要灭你的那一国，会照时间向你宣战，城要它真打下来。</li>
       <li><b>剧本：</b>开局画面可选战国、楚汉、三国、隋末四个剧本，城邑、势力和经典战役各不相同。</li>
       <li><b>胜利：</b>据有天下六成之地，或尽灭其余群雄。到${yearLabel(END_YEAR)}年仍未一统，则以疆域论高下。获胜后可以选「继续征战」，不再计年限，一直打到灭尽所有国家（连同小国）为止。</li>
-      <li><b>快捷键：</b>空格暂停，1–5 调速度，滚轮缩放，拖动平移。</li>
+      <li><b>快捷键：</b>空格暂停，1–5 调速度，方向键选城，回车进攻或增援，Q 跳到告急城邑，Esc 取消选择，滚轮缩放，拖动平移。</li>
     </ul>`;
   }
 
@@ -560,7 +560,7 @@ export class UI {
         : `<button class="tab left ${threats.length ? 'alarm' : ''}" data-a="fold-left" title="展开左栏">${threats.length ? `告急 ${threats.length}` : '军务'} ▶</button>`}
       ${this.host.selected >= 0 && this.panelOpen ? `<aside class="right">${this.provPanel(s, this.host.selected)}</aside>` : ''}
       ${this.host.selected >= 0 && !this.panelOpen ? `<button class="tab right" data-a="fold-right" title="展开城邑面板">◀ ${esc(w.provs[this.host.selected].name)}</button>` : ''}
-      ${this.host.selected < 0 ? '<div class="hint">点选城邑查看详情；右键邻近城邑出兵，右键自己的城邑增援</div>' : ''}`);
+      ${this.host.selected < 0 ? '<div class="hint">点选城邑查看详情；右键邻近城邑出兵，右键自己的城邑增援；也可用方向键选城、回车出兵</div>' : ''}`);
     if (this.peaceWar !== null) this.renderPeace(s);
   }
 
@@ -684,7 +684,7 @@ export class UI {
     const sel = this.host.selected;
     return [
       { text: '这是你的国家。先点选一座与你接壤的城邑，最好是无主的蛮荒之地，好打。', done: () => sel >= 0 && s.provs[sel].controller !== me && canAttack(s, this.host.world, me, sel).ok },
-      { text: '按右边的「进攻」出兵（电脑上也可以右键）。左栏的出兵比例决定每次投入几成兵力。', done: () => s.attacks.some((a) => a.by === me) },
+      { text: '按右边的「进攻」出兵（电脑上也可以右键，或选中后按回车）。左栏的出兵比例决定每次投入几成兵力。', done: () => s.attacks.some((a) => a.by === me) },
       { text: '开局是暂停的。按数字键 1–5，或点顶栏的速度，让时间走起来。', done: () => this.host.speed > 0 },
       { text: '进军条走满就攻下这座城，疆域和兵力上限都会跟着涨。等它拿下来。', done: () => owned() > this.tutBase },
       { text: '敌军来犯时左栏会出现「告急」。「自动守土」已经开着，会自动派兵去守被攻的城。' },
@@ -1339,7 +1339,7 @@ export class UI {
     this.render(s);
   }
 
-  /** 右键或 Shift+点击：自己的城邑增援，别处进攻。 */
+  /** 右键、Shift+点击或回车：自己的城邑增援，别处进攻。 */
   order(p: number) {
     const s = this.host.state();
     if (!s) return;

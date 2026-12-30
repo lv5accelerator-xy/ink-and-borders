@@ -103,6 +103,17 @@ export class Renderer {
     this.cam.y = vh > this.mapH ? (this.mapH - vh) / 2 : Math.max(0, Math.min(my, this.cam.y));
   }
 
+  /** 平移到让某格露出来：已在四边留白以内就不动，免得画面跟着每次选城乱跳。留白为 CSS 像素。 */
+  reveal(cellX: number, cellY: number, pad: { left: number; right: number; top: number; bottom: number }) {
+    const r = this.canvas.getBoundingClientRect();
+    const z = this.cam.zoom;
+    const x = (cellX * S - this.cam.x) * z, y = (cellY * S - this.cam.y) * z;
+    const shift = (v: number, lo: number, hi: number) => (lo > hi ? v - (lo + hi) / 2 : v < lo ? v - lo : v > hi ? v - hi : 0);
+    this.cam.x += shift(x, pad.left, r.width - pad.right) / z;
+    this.cam.y += shift(y, pad.top, r.height - pad.bottom) / z;
+    this.clamp();
+  }
+
   zoomAt(sx: number, sy: number, factor: number) {
     const wx = this.cam.x + sx / this.cam.zoom, wy = this.cam.y + sy / this.cam.zoom;
     this.cam.zoom *= factor;
