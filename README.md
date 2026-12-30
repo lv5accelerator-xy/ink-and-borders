@@ -10,7 +10,7 @@
 
 **[▶ 国内镜像](https://ink-and-borders.netlify.app/)**：国内打开 GitHub 页面较慢时用这个，内容相同，只在发新版本时同步，可能比上面的页面晚一些。存档和成就按网址分开保存，两个页面之间不互通。
 
-**[✎ 意见反馈](https://github.com/lv5accelerator-xy/ink-and-borders/issues/new?template=feedback.md)**：试玩中觉得好玩、别扭或遇到 bug，都欢迎留言。游戏里开局画面、菜单（☰）和结局弹窗的“意见反馈”会自动带上版本与对局信息。
+**[✎ 意见反馈](https://github.com/lv5accelerator-xy/ink-and-borders/issues/new?template=feedback.md)**：试玩中觉得好玩、别扭或遇到 bug，都欢迎留言；能说清怎么出现的 bug 可以填 [Bug 报告](https://github.com/lv5accelerator-xy/ink-and-borders/issues/new?template=bug.yml)。游戏里开局画面、菜单（☰）和结局弹窗的“意见反馈”会自动带上版本与对局信息。
 
 ![舆图：七雄疆域、进军箭头与沦陷区斜纹](docs/images/screenshot-map.webp)
 
@@ -126,7 +126,7 @@ npm run build:map -- /path/to/xian-emperor-simulator   # 重建地图数据
 
 - [更新记录](CHANGELOG.md)
 - [素材与数据来源](CREDITS.md) · [音频说明](docs/audio.md)
-- [AI 协作与留痕规则](AGENTS.md)
+- [贡献指南](CONTRIBUTING.md) · [AI 协作与留痕规则](AGENTS.md)
 
 ## 授权
 

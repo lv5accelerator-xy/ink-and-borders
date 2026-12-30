@@ -1,0 +1,65 @@
+name: Bug 报告
+description: 画面、操作、存档或规则出了错
+title: "Bug："
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: 出了什么问题
+      description: 看到了什么，原本以为会怎样。有截图可以直接拖进来。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 怎么出现的
+      description: 出问题前做了哪几步，当时大概是哪一年、在做什么（开局、交战、读档等）。
+      placeholder: |
+        1. 选秦国开局
+        2. 打到前 250 年，存档后读档
+        3. ……
+    validations:
+      required: true
+  - type: dropdown
+    id: reproducible
+    attributes:
+      label: 能否复现
+      options:
+        - 每次都会
+        - 有时会
+        - 只遇到一次
+        - 没再试过
+    validations:
+      required: true
+  - type: dropdown
+    id: scenario
+    attributes:
+      label: 剧本
+      options:
+        - 战国 · 秦灭六国
+        - 秦末 · 楚汉争霸
+        - 三国 · 赤壁鏖兵
+        - 隋唐 · 隋末群雄
+        - 几个剧本都有
+        - 还没进剧本（开局画面等）
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: 浏览器和设备
+      placeholder: 例如 Chrome 143，Windows 11；或 Safari，iPhone 15
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 游戏版本
+      description: 开局画面最下面有版本号。
+      placeholder: 例如 v0.21.2
+  - type: input
+    id: nation
+    attributes:
+      label: 势力和难度
+      placeholder: 例如 秦国，普通，史实模式关

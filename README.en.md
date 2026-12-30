@@ -62,7 +62,7 @@ npm run typecheck
 npm test
 ```
 
-CI runs the type check, rules tests and build on every pull request and on pushes to `main`; `main` is then published to GitHub Pages. Contribution rules, including those for AI agents, are in [AGENTS.md](AGENTS.md) (Chinese).
+CI runs the type check, rules tests and build on every pull request and on pushes to `main`; `main` is then published to GitHub Pages. See the [contributing guide](CONTRIBUTING.md) to get started; AI agents also follow [AGENTS.md](AGENTS.md) (both in Chinese).
 
 ## License
 
