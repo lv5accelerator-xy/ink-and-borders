@@ -8,7 +8,11 @@ A single-player, real-time map-painting strategy game set in classic campaigns o
 
 **[▶ Play online](https://lv5accelerator-xy.github.io/ink-and-borders/)** · **[▶ Mirror for mainland China](https://ink-and-borders.netlify.app/)** · **[✎ Feedback](https://github.com/lv5accelerator-xy/ink-and-borders/issues/new?template=feedback.md)**
 
-![Map: the seven states, attack arrows and hatched occupied land](docs/images/screenshot-map.webp)
+![Playing as Qin: attack arrows, hatched occupied land, generals' seals and the alert list](docs/images/map-war.webp)
+
+| Choose a power | Watch your color spread | Generals and city panel |
+| --- | --- | --- |
+| ![Faction screen: powers on the left, policy and historical goals on the right](docs/images/choose-faction.webp) | ![Animation: Qin attacks a province and its color fills in](docs/images/painting.gif) | ![Generals listed by role on the left, a city's orders and buildings on the right](docs/images/generals.webp) |
 
 ## Gameplay
 

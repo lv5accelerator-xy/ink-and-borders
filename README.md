@@ -12,7 +12,11 @@
 
 **[✎ 意见反馈](https://github.com/lv5accelerator-xy/ink-and-borders/issues/new?template=feedback.md)**：试玩中觉得好玩、别扭或遇到 bug，都欢迎留言。游戏里开局画面、菜单（☰）和结局弹窗的“意见反馈”会自动带上版本与对局信息。
 
-![舆图：七雄疆域、进军箭头与沦陷区斜纹](docs/images/screenshot-map.webp)
+![秦国开局：进军箭头、沦陷区斜纹、名将朱印和左栏告急](docs/images/map-war.webp)
+
+| 选一国开局 | 颜色随进攻铺开 | 名将与城邑面板 |
+| --- | --- | --- |
+| ![选国画面：左边选国，右边看国策和历史目标](docs/images/choose-faction.webp) | ![动图：秦军进攻白羊，颜色逐步铺满](docs/images/painting.gif) | ![左栏分攻、守、内政列出名将，右栏可派将、增援和营建](docs/images/generals.webp) |
 
 ## 玩法
 
