@@ -1,6 +1,7 @@
 name: 留痕检查
 
 # 只读取 PR 说明和提交信息，规则见 AGENTS.md。改完 PR 说明会自动重跑。
+# Dependabot 的 PR 由 GitHub 自动生成，填不了模板和提交标记，跳过；CI 照常跑。
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened, ready_for_review]
@@ -14,6 +15,7 @@ concurrency:
 
 jobs:
   trail:
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

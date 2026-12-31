@@ -1,0 +1,19 @@
+# 每月检查一次，npm 依赖和 GitHub Actions 的更新合并成一个 PR。
+version: 2
+
+multi-ecosystem-groups:
+  monthly:
+    schedule:
+      interval: monthly
+      timezone: America/Toronto
+
+updates:
+  - package-ecosystem: npm
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: monthly
+
+  - package-ecosystem: github-actions
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: monthly
