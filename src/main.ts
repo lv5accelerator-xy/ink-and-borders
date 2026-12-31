@@ -1,6 +1,7 @@
 // 入口：生成地图、游戏循环、地图上的鼠标与触摸操作。
 import { runAI } from './ai';
 import { AudioEvents, GameAudio } from './audio';
+import { arrowDir, nextProv, type Dir } from './keynav';
 import { Renderer, formatTroops } from './render';
 import { clearSave, listSaves, loadGame, loadSettings, saveGame, saveMeta, storeSettings } from './save';
 import { TPS, step, defenseOf, generalOf, generalsOf, generalCell, postOf, type Difficulty, type State } from './sim';
@@ -286,8 +287,33 @@ canvas.addEventListener('wheel', (e) => {
   renderer.zoomAt(p.x, p.y, Math.exp(-e.deltaY * 0.0015));
 }, { passive: false });
 
+/** 方向键：选中这个方向上的下一座城；还没选城就从都城开始。选中的城跑到画面边上或被左右栏挡住时，地图跟着平移。 */
+function moveSelection(dir: Dir) {
+  if (!state) return;
+  const from = host.selected;
+  const p = from >= 0 ? nextProv(world, from, dir) : state.nations[state.player].capital;
+  host.select(p);
+  const r = canvas.getBoundingClientRect();
+  const wide = r.width > 760; // 窄屏上左右栏铺在下方（见 style.css），不按两侧留白
+  const left = wide ? document.querySelector('aside.left')?.getBoundingClientRect().right ?? 0 : 0;
+  // 原先没选城时城邑面板还没出来，先按它的宽度留出来
+  const right = wide ? r.right - (document.querySelector('aside.right')?.getBoundingClientRect().left ?? (from < 0 ? r.right - 280 : r.right)) : 0;
+  const g = world.provs[p];
+  renderer.reveal(g.seedX + 0.5, g.seedY + 0.5, { left: left + 60, right: right + 60, top: 110, bottom: 80 });
+}
+
 window.addEventListener('keydown', (e) => {
   if (!state || !ui.inGame || (e.target as HTMLElement).tagName === 'INPUT') return;
+  const dir = arrowDir(e.code);
+  if (dir || e.code === 'Enter' || e.code === 'NumpadEnter') {
+    // 弹窗开着时不动棋盘；带修饰键的留给浏览器（如 Alt+← 后退）
+    if (ui.modalOpen || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (dir) { e.preventDefault(); moveSelection(dir); return; }
+    // 焦点在按钮、链接上时，回车归它；按住不放也只算一次，免得连着派兵
+    if (e.repeat || (e.target as HTMLElement).closest('button, a, [role="button"]') || host.selected < 0) return;
+    if (ui.planning) ui.planTap(host.selected); else ui.order(host.selected);
+    return;
+  }
   if (e.code === 'Space') { e.preventDefault(); host.setSpeed(host.speed ? 0 : lastSpeed); }
   else if (/^Digit[0-5]$/.test(e.code)) host.setSpeed(Number(e.code.slice(5)));
   else if (e.code === 'Escape') { if (ui.planning) ui.planning = null; else host.select(-1); }
@@ -299,6 +325,12 @@ window.addEventListener('keydown', (e) => {
     const p = hit[(i + 1) % hit.length];
     host.focusProv(p); host.select(p);
   }
+});
+
+// 用鼠标拖完出兵比例等滑杆就放开焦点，否则接着按方向键改的是滑杆，空格、数字键也不灵
+window.addEventListener('pointerup', (e) => {
+  const t = e.target as HTMLElement;
+  if (t instanceof HTMLInputElement && t.type === 'range') t.blur();
 });
 
 window.addEventListener('resize', () => { renderer.resize(); renderer.clamp(); });
